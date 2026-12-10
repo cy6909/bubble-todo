@@ -1,0 +1,19 @@
+[package]
+name = "bubble-todo-mcp"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "bubble-todo-mcp"
+path = "src/main.rs"
+
+[dependencies]
+bubble-todo-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-std", "io-util", "time"] }
+axum = "0.7"
+tower-http = { version = "0.6", features = ["cors"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }

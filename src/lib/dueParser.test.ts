@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import {
+  detectActiveTriggerToken,
+  parseQuickInput,
+  stripDueTriggerToken,
+} from './dueParser';
+import { computeRenderedOpacity, rescoreTask, sortTasksByBubble } from './bubble';
+import {
+  DEFAULT_REMINDER_PULSE_CONFIG,
+  evaluateTaskPulseSchedule,
+  isStageEscalation,
+} from './reminderPulse';
+import type { TaskWithScore } from '../types';
+
+describe('parseQuickInput (enhanced due: & due-)', () => {
+  const now = new Date(2026, 11, 9, 14, 30, 0); // 2026-12-09 14:30:00
+
+  it('parses tags, priority, urgency, and today bare time due:18:00', () => {
+    const res = parseQuickInput('排查网关超时 #工作 !P0 @高 due:18:00', now);
+    expect(res.cleanTitle).toBe('排查网关超时');
+    expect(res.tags).toEqual(['工作']);
+    expect(res.priority).toBe('P0');
+    expect(res.urgency).toBe('high');
+    expect(res.deadlineDisplay).toBe('2026-12-09 18:00:00');
+    expect(res.isPastTodayTime).toBe(false);
+  });
+
+  it('supports space syntax `due 18:30`, compact `due:1830`, and exact seconds `due:18:30:45`', () => {
+    expect(parseQuickInput('任务A due 18:30', now).deadlineDisplay).toBe('2026-12-09 18:30:00');
+    expect(parseQuickInput('任务B due:1830', now).deadlineDisplay).toBe('2026-12-09 18:30:00');
+    expect(parseQuickInput('任务C due:18:30:45', now).deadlineDisplay).toBe('2026-12-09 18:30:45');
+  });
+
+  it('flags past today time and provides one-click tomorrow shift suggestion', () => {
+    const res = parseQuickInput('提交晨会纪要 due:09:30', now);
+    expect(res.deadlineDisplay).toBe('2026-12-09 09:30:00');
+    expect(res.isPastTodayTime).toBe(true);
+    expect(res.tomorrowShiftDisplay).toBe('2026-12-10 09:30:00');
+  });
+
+  it('parses relative offsets and Chinese named days', () => {
+    expect(parseQuickInput('喝水 due:+30m', now).deadlineDisplay).toBe('2026-12-09 15:00:00');
+    expect(parseQuickInput('压测回归 due:+2h', now).deadlineDisplay).toBe('2026-12-09 16:30:00');
+    expect(parseQuickInput('评审 due:明天10:00', now).deadlineDisplay).toBe('2026-12-10 10:00:00');
+  });
+
+  it('detects due- trigger and strips it cleanly after picking', () => {
+    const res = parseQuickInput('排查网关超时 #工作 !P0 @高 due-', now);
+    expect(res.hasDuePickerTrigger).toBe(true);
+    expect(res.cleanTitle).toBe('排查网关超时');
+    expect(stripDueTriggerToken('排查网关超时 #工作 due-')).toBe('排查网关超时 #工作');
+  });
+});
+
+describe('Bubble Score & Opacity mapping', () => {
+  const now = new Date(2026, 11, 9, 14, 30, 0);
+  const mkTask = (over: Partial<TaskWithScore>): TaskWithScore => ({
+    id: '1',
+    title: 't',
+    description: '',
+    status: 'todo',
+    priority: 'P2',
+    urgency: 'medium',
+    tags: [],
+    pool_id: 'work',
+    manual_pool: false,
+    deadline_at: null,
+    remind_before_minutes: 30,
+    completed_at: null,
+    created_at: '2026-12-09T10:00:00+08:00',
+    updated_at: '2026-12-09T10:00:00+08:00',
+    bubble_score: 0,
+    card_opacity: 0.6,
+    tier: 'normal',
+    is_overdue: false,
+    seconds_until_deadline: null,
+    ...over,
+  });
+
+  it('ranks critical/overdue > P1 > P3 > done and maps opacity ranges correctly', () => {
+    const critical = rescoreTask(
+      mkTask({ id: 'crit', priority: 'P0', urgency: 'high', deadline_at: '2026-12-09T15:30:00+08:00' }),
+      now
+    );
+    const medium = rescoreTask(mkTask({ id: 'med', priority: 'P1', urgency: 'medium' }), now);
+    const low = rescoreTask(mkTask({ id: 'low', priority: 'P3', urgency: 'low' }), now);
+    const done = rescoreTask(mkTask({ id: 'done', priority: 'P0', status: 'done' }), now);
+
+    expect(critical.tier).toBe('critical');
+    expect(critical.card_opacity).toBeGreaterThanOrEqual(0.97);
+    expect(medium.tier).toBe('high');
+    expect(medium.card_opacity).toBeGreaterThanOrEqual(0.88);
+    expect(low.tier).toBe('normal');
+    expect(low.card_opacity).toBeGreaterThanOrEqual(0.7);
+    expect(low.card_opacity).toBeLessThanOrEqual(0.84);
+    expect(done.tier).toBe('done');
+    expect(done.card_opacity).toBe(0.32);
+
+    const sorted = sortTasksByBubble([done, low, medium, critical]);
+    expect(sorted.map((t) => t.id)).toEqual(['crit', 'med', 'low', 'done']);
+
+    // Done card hover restores visibility to 92%
+    expect(computeRenderedOpacity(0.32, 'done', 0.9, false, false, 'active')).toBeLessThan(0.35);
+    expect(computeRenderedOpacity(0.32, 'done', 0.9, true, false, 'active')).toBe(0.92);
+
+    // 100% fully opaque mode gives crisp solid visibility for all active cards
+    expect(computeRenderedOpacity(0.75, 'normal', 1.0, false, false, 'active')).toBeGreaterThanOrEqual(0.93);
+    expect(computeRenderedOpacity(0.98, 'critical', 1.0, false, false, 'active')).toBe(1);
+
+    // Deep-hidden mode fades gently unhovered, and lights up to 1.0 when pointed
+    const ghost = computeRenderedOpacity(0.8, 'normal', 0.95, false, false, 'deep-hidden', 0.24);
+    expect(ghost).toBeLessThan(0.25);
+    expect(computeRenderedOpacity(0.8, 'normal', 0.95, true, false, 'deep-hidden', 0.24)).toBe(1);
+    expect(computeRenderedOpacity(0.8, 'normal', 0.95, true, false, 'ambient', 0.24)).toBe(1);
+  });
+});
+
+describe('detectActiveTriggerToken (#, !, @ autocomplete)', () => {
+  it('detects #, !, and @ triggers with query and caret range', () => {
+    expect(detectActiveTriggerToken('排查超时 #', 6)).toEqual({
+      kind: '#',
+      query: '',
+      start: 5,
+      end: 6,
+    });
+    expect(detectActiveTriggerToken('排查超时 #学习', 8)).toEqual({
+      kind: '#',
+      query: '学习',
+      start: 5,
+      end: 8,
+    });
+    expect(detectActiveTriggerToken('排查超时 !p', 7)).toEqual({
+      kind: '!',
+      query: 'p',
+      start: 5,
+      end: 7,
+    });
+    expect(detectActiveTriggerToken('排查超时 @高', 7)).toEqual({
+      kind: '@',
+      query: '高',
+      start: 5,
+      end: 7,
+    });
+    expect(detectActiveTriggerToken('排查超时 #工作 ', 9)).toBeNull();
+  });
+});
+
+describe('evaluateTaskPulseSchedule (multi-stage countdown pulse)', () => {
+  const baseNow = new Date(2026, 11, 10, 10, 0, 0).getTime();
+  const dueInSec = (sec: number) => new Date(baseNow + sec * 1000).toISOString();
+
+  it('matches default escalation intervals across P0 and non-P0 tasks', () => {
+    // P0: starts at 30m -> every 5m (300s)
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P0', deadline_at: dueInSec(35 * 60) }, baseNow)
+    ).toBeNull();
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P0', deadline_at: dueInSec(25 * 60) }, baseNow)
+    ).toMatchObject({ stage: 'early', intervalSec: 300 });
+
+    // Any task <= 10m -> every 1m (60s)
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P2', deadline_at: dueInSec(9 * 60) }, baseNow)
+    ).toMatchObject({ stage: 'stage1', intervalSec: 60 });
+
+    // Any task <= 5m -> every 30s
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P3', deadline_at: dueInSec(4 * 60) }, baseNow)
+    ).toMatchObject({ stage: 'stage2', intervalSec: 30 });
+
+    // Any task <= 1m -> every 10s
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P1', deadline_at: dueInSec(45) }, baseNow)
+    ).toMatchObject({ stage: 'stage3', intervalSec: 10 });
+
+    // Overdue -> recovers to every 1m (60s) until completed or rescheduled
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P2', deadline_at: dueInSec(-90) }, baseNow)
+    ).toMatchObject({ stage: 'overdue', intervalSec: 60 });
+
+    // Completed task immediately stops pulsing
+    expect(
+      evaluateTaskPulseSchedule({ status: 'done', priority: 'P0', deadline_at: dueInSec(-90) }, baseNow)
+    ).toBeNull();
+
+    // Escalation order
+    expect(isStageEscalation('early', 'stage1')).toBe(true);
+    expect(isStageEscalation('stage3', 'overdue')).toBe(true);
+    expect(isStageEscalation('overdue', 'stage1')).toBe(false);
+  });
+
+  it('honors custom thresholds, intervals, and disabled flag', () => {
+    const custom = {
+      ...DEFAULT_REMINDER_PULSE_CONFIG,
+      start_minutes_p0: 45,
+      early_interval_sec: 180,
+      overdue_interval_sec: 45,
+    };
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P0', deadline_at: dueInSec(40 * 60) }, baseNow, custom)
+    ).toMatchObject({ stage: 'early', intervalSec: 180 });
+    expect(
+      evaluateTaskPulseSchedule({ status: 'todo', priority: 'P0', deadline_at: dueInSec(-5) }, baseNow, custom)
+    ).toMatchObject({ stage: 'overdue', intervalSec: 45 });
+    expect(
+      evaluateTaskPulseSchedule(
+        { status: 'todo', priority: 'P0', deadline_at: dueInSec(30) },
+        baseNow,
+        { ...custom, enabled: false }
+      )
+    ).toBeNull();
+  });
+});

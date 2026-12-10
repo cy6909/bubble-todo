@@ -1,0 +1,167 @@
+/* Dual-theme CSS Variables (Zero remount, pure data-theme switch)
+ * Default: Style D (pastel-bubble) — 柔雾粉彩 · 灵动气泡风
+ * Alt:     Style C (warm-dusk)     — 暮色暖暗 · 焦糖咖啡夜光
+ */
+
+:root,
+html[data-theme='pastel-bubble'] {
+  color-scheme: light;
+
+  /* Floating Top Shell & Input — scales dynamically to 100% solid when --surface-alpha is 1 */
+  --surface-alpha: 0.94;
+  --shell-bg: rgba(255, 255, 255, var(--surface-alpha));
+  --shell-border: rgba(255, 255, 255, 0.96);
+  --shell-ring: rgba(44, 42, 41, 0.08);
+  --shell-shadow: 0 10px 30px rgba(44, 42, 41, 0.1), 0 2px 6px rgba(44, 42, 41, 0.05);
+
+  --input-bg: #FFFFFF;
+  --input-border: rgba(44, 42, 41, 0.13);
+  --input-focus-border: rgba(230, 106, 90, 0.6);
+  --input-focus-glow: 0 0 0 3px rgba(230, 106, 90, 0.14);
+
+  /* Swimlane Containers */
+  --lane-default-bg: rgba(248, 246, 249, var(--surface-alpha));
+  --lane-border: rgba(255, 255, 255, 0.94);
+  --lane-ring: rgba(44, 42, 41, 0.065);
+  --lane-shadow: 0 10px 28px rgba(44, 42, 41, 0.08), 0 1px 4px rgba(44, 42, 41, 0.04);
+  --lane-drop-ring: rgba(230, 106, 90, 0.55);
+  --lane-header-ambient-bg: rgba(255, 255, 255, 0.94);
+  --lane-header-ambient-shadow: 0 3px 12px rgba(44, 42, 41, 0.12);
+
+  /* Cards: SOLID opaque fills so CSS opacity is the single clean source of transparency */
+  --card-normal-bg: #FFFFFF;
+  --card-normal-border: rgba(44, 42, 41, 0.09);
+  --card-normal-ring: rgba(44, 42, 41, 0.05);
+  --card-normal-shadow: 0 4px 14px rgba(44, 42, 41, 0.075), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+  --card-critical-bg: #FFF5F2;
+  --card-critical-border: rgba(230, 106, 90, 0.52);
+  --card-critical-shadow: 0 8px 22px rgba(230, 106, 90, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --card-critical-glow: rgba(230, 106, 90, 0.34);
+
+  --card-done-bg: #F6F4F3;
+  --card-done-border: rgba(44, 42, 41, 0.09);
+
+  /* Text */
+  --text-primary: #2C2A29;
+  --text-secondary: #6E6A68;
+  --text-muted: #98928E;
+
+  /* Interactive Controls */
+  --btn-bg: rgba(44, 42, 41, 0.045);
+  --btn-hover: rgba(44, 42, 41, 0.09);
+  --btn-active-bg: rgba(230, 106, 90, 0.14);
+  --btn-active-text: #C95242;
+  --chip-bg: rgba(44, 42, 41, 0.055);
+  --chip-border: rgba(44, 42, 41, 0.09);
+  --chip-text: #595452;
+
+  /* Priority Pills */
+  --prio-p0-bg: #E66A5A;
+  --prio-p0-text: #FFFFFF;
+  --prio-p1-bg: rgba(227, 157, 69, 0.22);
+  --prio-p1-text: #9E6216;
+  --prio-p2-bg: rgba(217, 182, 78, 0.22);
+  --prio-p2-text: #856B19;
+  --prio-p3-bg: rgba(130, 136, 146, 0.16);
+  --prio-p3-text: #5F646D;
+
+  /* Popovers & Drawers */
+  --popover-bg: rgba(255, 255, 255, 0.99);
+  --popover-border: rgba(44, 42, 41, 0.1);
+  --popover-shadow: 0 18px 46px rgba(44, 42, 41, 0.16), 0 4px 12px rgba(44, 42, 41, 0.06);
+
+  --accent: #E66A5A;
+  --accent-soft: rgba(230, 106, 90, 0.14);
+  --success: #3D9970;
+  --warning: #D98A2B;
+  --danger: #D94E41;
+
+  --checkbox-border: rgba(44, 42, 41, 0.28);
+  --checkbox-checked-bg: #67B894;
+  --scrollbar-thumb: rgba(44, 42, 41, 0.16);
+
+  /* Design Radii (Shared across D & C) */
+  --radius-shell: 20px;
+  --radius-lane: 16px;
+  --radius-card: 14px;
+  --radius-pill: 9999px;
+}
+
+html[data-theme='warm-dusk'] {
+  color-scheme: dark;
+
+  /* Floating Top Shell & Input — scales dynamically to 100% solid when --surface-alpha is 1 */
+  --surface-alpha: 0.95;
+  --shell-bg: rgba(38, 34, 32, var(--surface-alpha));
+  --shell-border: rgba(255, 238, 224, 0.14);
+  --shell-ring: rgba(0, 0, 0, 0.32);
+  --shell-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.3);
+
+  --input-bg: #322B27;
+  --input-border: rgba(255, 238, 224, 0.16);
+  --input-focus-border: #E87A5D;
+  --input-focus-glow: 0 0 0 3px rgba(232, 122, 93, 0.24);
+
+  /* Swimlane Containers */
+  --lane-default-bg: rgba(46, 40, 37, var(--surface-alpha));
+  --lane-border: rgba(255, 238, 224, 0.1);
+  --lane-ring: rgba(0, 0, 0, 0.26);
+  --lane-shadow: 0 12px 30px rgba(0, 0, 0, 0.38);
+  --lane-drop-ring: rgba(232, 122, 93, 0.65);
+  --lane-header-ambient-bg: rgba(38, 34, 32, 0.94);
+  --lane-header-ambient-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+
+  /* Cards: SOLID opaque fills so CSS opacity is the single clean source of transparency */
+  --card-normal-bg: #3C342F;
+  --card-normal-border: rgba(255, 238, 224, 0.13);
+  --card-normal-ring: rgba(0, 0, 0, 0.22);
+  --card-normal-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 238, 224, 0.07);
+
+  --card-critical-bg: #352D29;
+  --card-critical-border: #E87A5D;
+  --card-critical-shadow: 0 6px 22px rgba(232, 122, 93, 0.28), inset 0 1px 0 rgba(255, 214, 190, 0.14);
+  --card-critical-glow: rgba(232, 122, 93, 0.48);
+
+  --card-done-bg: #2E2825;
+  --card-done-border: rgba(255, 238, 224, 0.08);
+
+  /* Text */
+  --text-primary: #F4EFEA;
+  --text-secondary: #A89F98;
+  --text-muted: #7C736C;
+
+  /* Interactive Controls */
+  --btn-bg: rgba(255, 238, 224, 0.07);
+  --btn-hover: rgba(255, 238, 224, 0.13);
+  --btn-active-bg: rgba(232, 122, 93, 0.24);
+  --btn-active-text: #F7A086;
+  --chip-bg: rgba(255, 238, 224, 0.08);
+  --chip-border: rgba(255, 238, 224, 0.11);
+  --chip-text: #D4C8BF;
+
+  /* Priority Pills */
+  --prio-p0-bg: #E86F51;
+  --prio-p0-text: #FFFFFF;
+  --prio-p1-bg: rgba(233, 169, 75, 0.22);
+  --prio-p1-text: #F3C273;
+  --prio-p2-bg: rgba(201, 164, 92, 0.22);
+  --prio-p2-text: #DFC07F;
+  --prio-p3-bg: rgba(168, 159, 152, 0.18);
+  --prio-p3-text: #BDB4AD;
+
+  /* Popovers & Drawers */
+  --popover-bg: rgba(38, 33, 30, 0.99);
+  --popover-border: rgba(255, 238, 224, 0.14);
+  --popover-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+
+  --accent: #E87A5D;
+  --accent-soft: rgba(232, 122, 93, 0.2);
+  --success: #63B98F;
+  --warning: #E9A94B;
+  --danger: #EE6B55;
+
+  --checkbox-border: rgba(244, 239, 234, 0.34);
+  --checkbox-checked-bg: #63B98F;
+  --scrollbar-thumb: rgba(255, 238, 224, 0.18);
+}
