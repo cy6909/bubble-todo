@@ -63,6 +63,7 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
   const dueTriggerSeenRef = useRef(false);
   const submittingRef = useRef(false);
   const lastSubmitRef = useRef<{ sig: string; ts: number }>({ sig: '', ts: 0 });
+  const inputBoxRef = useRef<HTMLDivElement>(null);
 
   // Consume initial character typed while waking from Ambient Mode (Issue 4)
   useEffect(() => {
@@ -321,6 +322,7 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
     <div className="px-3.5 pb-3 pt-1 relative">
       <div className="relative">
         <div
+          ref={inputBoxRef}
           className="flex items-center gap-2 px-3 py-2 rounded-2xl transition-all"
           style={{
             background: 'var(--input-bg)',
@@ -340,7 +342,11 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
             }}
             onBlur={() => {
               // Small delay so mousedown on autocomplete options fires cleanly before blur closes menu
-              window.setTimeout(() => setIsFocused(false), 120);
+              window.setTimeout(() => {
+                if (document.activeElement !== inputRef.current) {
+                  setIsFocused(false);
+                }
+              }, 120);
             }}
             onClick={(e) => setCaretPos(e.currentTarget.selectionStart ?? raw.length)}
             onKeyUp={(e) => setCaretPos(e.currentTarget.selectionStart ?? raw.length)}
@@ -670,15 +676,14 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
         )}
       </div>
 
-      {/* Mounted-on-demand `due-` floating calendar picker */}
+      {/* Mounted-on-demand `due-` floating calendar picker (viewport-clamped portal) */}
       {calendarOpen && (
-        <div className="absolute left-3.5 top-[52px] z-50">
-          <DueCalendarPopover
-            initialIso={pickedDeadline?.iso ?? parsed.deadlineAt}
-            onConfirm={handleCalendarConfirm}
-            onCancel={handleCalendarCancel}
-          />
-        </div>
+        <DueCalendarPopover
+          initialIso={pickedDeadline?.iso ?? parsed.deadlineAt}
+          anchorRef={inputBoxRef}
+          onConfirm={handleCalendarConfirm}
+          onCancel={handleCalendarCancel}
+        />
       )}
     </div>
   );

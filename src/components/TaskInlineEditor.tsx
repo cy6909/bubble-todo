@@ -84,6 +84,7 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
   onClose,
 }) => {
   const editorRef = useRef<HTMLDivElement>(null);
+  const deadlineBtnRef = useRef<HTMLButtonElement>(null);
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [priority, setPriority] = useState<Priority>(task.priority);
@@ -309,6 +310,7 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
       {/* Deadline + Remind Before */}
       <div className="flex items-center gap-1.5 relative">
         <button
+          ref={deadlineBtnRef}
           type="button"
           onClick={() => setShowCal((v) => !v)}
           className="flex-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-left text-[11px] font-mono"
@@ -354,16 +356,15 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
         </select>
 
         {showCal && (
-          <div className="absolute left-0 top-8 z-50">
-            <DueCalendarPopover
-              initialIso={deadlineAt}
-              onConfirm={(iso) => {
-                setDeadlineAt(iso);
-                setShowCal(false);
-              }}
-              onCancel={() => setShowCal(false)}
-            />
-          </div>
+          <DueCalendarPopover
+            initialIso={deadlineAt}
+            anchorRef={deadlineBtnRef}
+            onConfirm={(iso) => {
+              setDeadlineAt(iso);
+              setShowCal(false);
+            }}
+            onCancel={() => setShowCal(false)}
+          />
         )}
       </div>
 
