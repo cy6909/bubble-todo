@@ -1,23 +1,28 @@
 mod commands;
 mod http_api;
+mod logging;
 mod scheduler;
 mod window_state;
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 
 use bubble_todo_core::{default_db_path, Database};
 use tauri::{
     menu::{MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::commands::AppState;
-use crate::window_state::{apply_windows_low_memory, persist_window_bounds, restore_window_bounds};
+use crate::logging::log_line;
+use crate::window_state::{
+    apply_windows_low_memory, persist_window_bounds, restore_window_bounds, BoundsDebouncer,
+};
 
 static LAST_WAKE_MS: AtomicI64 = AtomicI64::new(0);
+static EXPLICIT_QUIT: AtomicBool = AtomicBool::new(false);
 
 pub fn wake_and_focus(app: &AppHandle) {
     let now_ms = chrono::Local::now().timestamp_millis();
@@ -34,39 +39,47 @@ pub fn wake_and_focus(app: &AppHandle) {
     }
 }
 
-/// Ensure single desktop instance per API port on Windows: if an instance is already running,
-/// send a lightweight wake signal to reuse & focus the existing window and return `false`.
+/// Ensure single desktop instance per API port on Windows:
+/// - Returns `Ok(Some(handle))` when this process owns the mutex and should continue starting.
+/// - Returns `Ok(None)` ONLY when another live instance already owns the mutex (after waking it).
+/// - If `CreateMutexW` itself fails unexpectedly, fails open with a warning log instead of silent exit.
 #[cfg(target_os = "windows")]
-fn acquire_single_instance_or_wake(api_port: u16) -> Option<windows::Win32::Foundation::HANDLE> {
+fn acquire_single_instance_or_wake(api_port: u16) -> Result<Option<windows::Win32::Foundation::HANDLE>, String> {
     use std::io::Write;
     use std::net::{SocketAddr, TcpStream};
     use std::time::Duration;
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
     use windows::Win32::System::Threading::CreateMutexW;
 
     let name: Vec<u16> = format!("Local\\BubbleTodoSingleInstance_{}\0", api_port)
         .encode_utf16()
         .collect();
     unsafe {
-        if let Ok(handle) = CreateMutexW(None, false, PCWSTR(name.as_ptr())) {
-            if GetLastError() == ERROR_ALREADY_EXISTS {
-                let addr: SocketAddr = format!("127.0.0.1:{}", api_port).parse().ok()?;
-                if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) {
-                    let _ = stream.write_all(
-                        format!(
-                            "POST /api/window/wake HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                            api_port
-                        )
-                        .as_bytes(),
-                    );
+        match CreateMutexW(None, false, PCWSTR(name.as_ptr())) {
+            Ok(handle) => {
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    let _ = CloseHandle(handle);
+                    if let Ok(addr) = format!("127.0.0.1:{}", api_port).parse::<SocketAddr>() {
+                        if let Ok(mut stream) =
+                            TcpStream::connect_timeout(&addr, Duration::from_millis(400))
+                        {
+                            let _ = stream.write_all(
+                                format!(
+                                    "POST /api/window/wake HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                    api_port
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                    }
+                    return Ok(None);
                 }
-                return None;
+                Ok(Some(handle))
             }
-            return Some(handle);
+            Err(e) => Err(format!("CreateMutexW failed: {}", e)),
         }
     }
-    None
 }
 
 pub fn register_wake_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), String> {
@@ -82,6 +95,9 @@ pub fn register_wake_shortcut(app: &AppHandle, shortcut: &str) -> Result<(), Str
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let db_path = default_db_path();
+    logging::init_file_logging(&db_path);
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -89,8 +105,23 @@ pub fn run() {
         )
         .init();
 
-    let db_path = default_db_path();
-    let db = Arc::new(Database::open(&db_path).expect("Failed to initialize SQLite database"));
+    log_line(
+        "INFO",
+        &format!(
+            "Starting Bubble Todo v{} (pid={}, db={})",
+            env!("CARGO_PKG_VERSION"),
+            std::process::id(),
+            db_path.display()
+        ),
+    );
+
+    let db = match Database::open(&db_path) {
+        Ok(d) => Arc::new(d),
+        Err(e) => {
+            log_line("ERROR", &format!("Failed to initialize SQLite database: {}", e));
+            panic!("Failed to initialize SQLite database: {}", e);
+        }
+    };
     let settings = db.get_settings().unwrap_or_default();
 
     let api_port = std::env::var("BUBBLE_TODO_API_PORT")
@@ -101,17 +132,33 @@ pub fn run() {
     // Single-instance guard on Windows: reuse existing running window instead of spawning a second one
     #[cfg(target_os = "windows")]
     let _single_instance_guard = match acquire_single_instance_or_wake(api_port) {
-        Some(h) => h,
-        None => {
-            tracing::info!("Existing Bubble Todo instance woken on port {}; exiting duplicate process.", api_port);
+        Ok(Some(h)) => Some(h),
+        Ok(None) => {
+            log_line(
+                "INFO",
+                &format!(
+                    "Existing Bubble Todo instance woken on port {}; exiting duplicate process.",
+                    api_port
+                ),
+            );
             return;
+        }
+        Err(e) => {
+            log_line(
+                "WARN",
+                &format!("Single-instance guard unavailable ({}); continuing startup.", e),
+            );
+            None
         }
     };
 
     let db_for_setup = Arc::clone(&db);
+    let db_for_exit = Arc::clone(&db);
+    let bounds_debouncer = Arc::new(BoundsDebouncer::new());
+    let bounds_for_exit = Arc::clone(&bounds_debouncer);
     let initial_shortcut = settings.global_shortcut.clone();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState {
@@ -150,13 +197,14 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 restore_window_bounds(&win, &db_for_setup);
 
-                // Persist bounds on move/resize, forward native OS focus changes, and hide to tray on close
+                // Debounce bounds on move/resize, forward native OS focus changes, and hide to tray on close
                 let db_win = Arc::clone(&db_for_setup);
+                let debouncer_win = Arc::clone(&bounds_debouncer);
                 let win_clone = win.clone();
                 let handle_focus = handle.clone();
                 win.on_window_event(move |event| match event {
                     WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                        persist_window_bounds(&win_clone, &db_win);
+                        debouncer_win.schedule(&win_clone, Arc::clone(&db_win));
                     }
                     WindowEvent::Focused(focused) => {
                         let _ = handle_focus.emit(
@@ -165,10 +213,15 @@ pub fn run() {
                         );
                     }
                     WindowEvent::CloseRequested { api, .. } => {
+                        debouncer_win.flush_now(&db_win);
                         persist_window_bounds(&win_clone, &db_win);
                         api.prevent_close();
                         let _ = win_clone.hide();
                         apply_windows_low_memory(&win_clone, true);
+                        log_line("INFO", "Window close intercepted; hidden to system tray.");
+                    }
+                    WindowEvent::Destroyed => {
+                        log_line("WARN", "Main window received WindowEvent::Destroyed");
                     }
                     _ => {}
                 });
@@ -176,10 +229,9 @@ pub fn run() {
 
             // 2. Register global hotkey (default Alt+Space)
             if let Err(e) = register_wake_shortcut(&handle, &initial_shortcut) {
-                tracing::warn!(
-                    "Failed to register global shortcut '{}': {}",
-                    initial_shortcut,
-                    e
+                log_line(
+                    "WARN",
+                    &format!("Failed to register global shortcut '{}': {}", initial_shortcut, e),
                 );
             }
 
@@ -192,6 +244,7 @@ pub fn run() {
                 .build()?;
 
             let db_tray = Arc::clone(&db_for_setup);
+            let debouncer_tray = Arc::clone(&bounds_debouncer);
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("多栏便签 · 柔雾气泡")
@@ -213,9 +266,13 @@ pub fn run() {
                         }
                     }
                     "quit" => {
+                        log_line("INFO", "User clicked Quit in system tray.");
+                        EXPLICIT_QUIT.store(true, Ordering::SeqCst);
+                        debouncer_tray.flush_now(&db_tray);
                         if let Some(win) = app.get_webview_window("main") {
                             persist_window_bounds(&win, &db_tray);
                         }
+                        let _ = db_tray.wal_checkpoint_passive();
                         app.exit(0);
                     }
                     _ => {}
@@ -234,7 +291,14 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
-            let _ = tray_builder.build(app);
+            match tray_builder.build(app) {
+                Ok(tray) => {
+                    app.manage(tray);
+                }
+                Err(e) => {
+                    log_line("WARN", &format!("Failed creating system tray icon: {}", e));
+                }
+            }
 
             // 4. Spawn unified background scheduler (single task)
             let db_sched = Arc::clone(&db_for_setup);
@@ -250,8 +314,24 @@ pub fn run() {
                 http_api::start_local_http_server(db_http, handle_http, api_port).await;
             });
 
+            log_line("INFO", &format!("Bubble Todo setup complete (HTTP sync port={})", api_port));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Bubble Todo");
+        .build(tauri::generate_context!())
+        .expect("error while building Bubble Todo");
+
+    app.run(move |_app_handle, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            if code.is_none() && !EXPLICIT_QUIT.load(Ordering::SeqCst) {
+                log_line("WARN", "Prevented unexpected ExitRequested (keeping resident tray app alive).");
+                api.prevent_exit();
+            }
+        }
+        RunEvent::Exit => {
+            bounds_for_exit.flush_now(&db_for_exit);
+            let _ = db_for_exit.wal_checkpoint_passive();
+            log_line("INFO", "Bubble Todo exited cleanly.");
+        }
+        _ => {}
+    });
 }

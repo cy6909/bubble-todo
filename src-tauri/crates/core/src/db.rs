@@ -100,6 +100,7 @@ impl Database {
             PRAGMA busy_timeout = 5000;
             PRAGMA temp_store = MEMORY;
             PRAGMA cache_size = -2000;
+            PRAGMA journal_size_limit = 1048576;
 
             CREATE TABLE IF NOT EXISTS pools (
                 id TEXT PRIMARY KEY,
@@ -222,10 +223,10 @@ impl Database {
         Ok(())
     }
 
-    /// Passive WAL checkpoint to prevent unbounded WAL growth during 7x24 resident operation.
+    /// WAL checkpoint (TRUNCATE when idle) to keep WAL file tiny during 7x24 resident operation.
     pub fn wal_checkpoint_passive(&self) -> CoreResult<(i32, i32, i32)> {
         let conn = self.conn.lock().map_err(|_| CoreError::LockPoisoned)?;
-        let res = conn.query_row("PRAGMA wal_checkpoint(PASSIVE);", [], |row| {
+        let res = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE);", [], |row| {
             Ok((row.get::<_, i32>(0)?, row.get::<_, i32>(1)?, row.get::<_, i32>(2)?))
         })?;
         Ok(res)

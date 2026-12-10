@@ -26,7 +26,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": false,
         "center": true,
-        "additionalBrowserArgs": "--disable-gpu-shader-disk-cache --disable-extensions --disable-sync --disable-background-networking --disable-component-update --disable-domain-reliability --js-flags=--max-old-space-size=48"
+        "additionalBrowserArgs": "--disable-gpu-shader-disk-cache --disable-extensions --disable-sync --disable-background-networking --disable-component-update --disable-domain-reliability --js-flags=--max-old-space-size=128"
       }
     ],
     "security": {

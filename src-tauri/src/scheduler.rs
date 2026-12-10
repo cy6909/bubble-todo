@@ -6,6 +6,8 @@ use chrono::Local;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::NotificationExt;
 
+use crate::logging::log_line;
+
 /// Single unified background async scheduler (low-memory design):
 /// Reuses ONE lightweight task for deadline notifications, bubble-score tick,
 /// daily snapshot (including missed-day recovery + post-commit cleanup), and periodic WAL checkpoint.
@@ -13,7 +15,7 @@ pub async fn run_unified_scheduler(db: Arc<Database>, app: AppHandle) {
     let mut tick_count: u64 = 0;
 
     // Immediate startup pass: missed-day snapshot catch-up & pending reminders
-    run_tick(&db, &app, 0);
+    run_tick_guarded(&db, &app, 0);
 
     let mut interval = tokio::time::interval(Duration::from_secs(30));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -22,7 +24,19 @@ pub async fn run_unified_scheduler(db: Arc<Database>, app: AppHandle) {
     loop {
         interval.tick().await;
         tick_count = tick_count.wrapping_add(1);
-        run_tick(&db, &app, tick_count);
+        run_tick_guarded(&db, &app, tick_count);
+    }
+}
+
+fn run_tick_guarded(db: &Database, app: &AppHandle, tick_count: u64) {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_tick(db, app, tick_count);
+    }));
+    if res.is_err() {
+        log_line(
+            "ERROR",
+            &format!("Recovered from panic in scheduler tick #{}", tick_count),
+        );
     }
 }
 
