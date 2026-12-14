@@ -12,11 +12,14 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 ## Key Features
 
-- **Frameless Always-on-Top Window & 3-Tier Visibility (`Active` ↔ `Ambient` ↔ `Deep-Hidden`)**
+- **Frameless Always-on-Top, Flexible Close Behavior & System Tray Quick Controls**
   - One-click Always-on-Top pin, 8-direction free edge/corner resizing with persisted window bounds, global wake hotkey (`Alt + Space`, customizable), and Windows Named Mutex single-instance protection (re-launching wakes the existing window instead of spawning duplicates).
-  - **Strict Focus-Aware Auto-Hide**: Never auto-hides while the window is focused and the quick-capture input holds an active caret. Switching to any other Windows app (native `WindowEvent::Focused(false)`) or moving the pointer away reliably starts the auto-hide countdown (default `5s`, configurable `3s–60s`).
-  - **Distraction-Free Ambient Mode & Resizable Compact Width**: Automatically hides the top bar, input shell, and column chrome while leaving compact floating swimlanes (`230px` default; drag any column's right edge or adjust in Settings from `160px–460px`, persisted) plus an always-present draggable `+ Capture` pill so you never lose your entry point even with 0 tasks. Hovering, dragging, or checking cards stays in Ambient Mode; only pressing the hotkey, typing, or clicking the pill wakes Active Mode.
-  - **Deep-Hidden Mode & Hover Spotlight**: After staying untouched in Ambient Mode (default `10s`, configurable `3s–120s`), cards softly fade further (`10%–55%` configurable). Moving the pointer across a card smoothly lifts back to Ambient Mode and highlights the hovered card at full clarity.
+  - **Close vs. Minimize to Tray**: Clicking Close or pressing `Alt + F4` lets you choose between **Minimize to System Tray** or **Quit Completely** (prompts by default with a *"Remember my choice"* checkbox, changeable anytime in Settings or the tray menu).
+  - **Right-Click System Tray Menu**: Quickly toggle **Launch on Windows Startup** (native `HKCU\...\Run` registry sync), **Always on Top**, **Countdown Visual Pulses**, switch **Light / Dark Theme**, configure **Window Close Behavior**, enter Ambient Mode, trigger a Daily Snapshot, or open Settings right from the tray icon.
+  - **3-Tier Visibility (`Active` ↔ `Ambient` ↔ `Deep-Hidden`)**:
+    - **Strict Focus-Aware Auto-Hide**: Never auto-hides while the window is focused and the quick-capture input holds an active caret. Switching to any other Windows app (native `WindowEvent::Focused(false)`) or moving the pointer away reliably starts the auto-hide countdown (default `5s`, configurable `3s–60s`).
+    - **Distraction-Free Ambient Mode & Resizable Compact Width**: Automatically hides the top bar, input shell, and column chrome while leaving compact floating swimlanes (`230px` default; drag any column's right edge or adjust in Settings from `160px–460px`, persisted) plus an always-present draggable `+ Capture` pill so you never lose your entry point even with 0 tasks. Hovering, dragging, or checking cards stays in Ambient Mode; only pressing the hotkey, typing, or clicking the pill wakes Active Mode.
+    - **Deep-Hidden Mode & Hover Spotlight**: After staying untouched in Ambient Mode (default `10s`, configurable `3s–120s`), cards softly fade further (`10%–55%` configurable). Moving the pointer across a card smoothly lifts back to Ambient Mode and highlights the hovered card at full clarity.
 - **100% Solid Opacity & Dynamic Bubble Score Elevation**
   - Solid surface tokens prevent washed-out double-alpha transparency, with `30%–100%` control plus a one-click **100% Solid** toggle.
   - Tasks inside each swimlane are continuously ranked by `Score = W_priority + W_urgency + W_deadline` with spring physics (Framer Motion) and tiered opacity:
@@ -46,7 +49,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 Download the latest release from [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest):
 
-1. **Recommended — Installer (`BubbleTodo-0.1.0-x64-setup.exe`)**
+1. **Recommended — Installer (`BubbleTodo-0.2.0-x64-setup.exe`)**
    - Per-user installation (no administrator privileges required), installs to `%LOCALAPPDATA%\BubbleTodo\`.
    - Installs **both** the desktop app (`bubble-todo.exe`) and the MCP server (`bubble-todo-mcp.exe`), plus Start Menu and Desktop shortcuts.
 2. **Portable Binaries**: Download `bubble-todo.exe` and `bubble-todo-mcp.exe` directly into any folder and run immediately.
@@ -337,7 +340,7 @@ cd src-tauri && cargo xwin build --release -p bubble-todo-mcp --target x86_64-pc
 mkdir -p ../releases
 cp target/x86_64-pc-windows-msvc/release/bubble-todo.exe ../releases/
 cp target/x86_64-pc-windows-msvc/release/bubble-todo-mcp.exe ../releases/
-cd ../installer && makensis bubble-todo.nsi && mv BubbleTodo-0.1.0-x64-setup.exe ../releases/
+cd ../installer && makensis bubble-todo.nsi && mv BubbleTodo-*-x64-setup.exe ../releases/
 ```
 
 ---

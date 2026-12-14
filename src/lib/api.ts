@@ -147,6 +147,12 @@ export const api = {
     }
   },
 
+  async exitApp(): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('exit_app');
+    }
+  },
+
   async setLowMemoryMode(low: boolean): Promise<void> {
     if (isTauriRuntime()) {
       return tauriInvoke<void>('set_low_memory_mode', { low });

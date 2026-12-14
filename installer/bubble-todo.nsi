@@ -1,8 +1,8 @@
 Unicode true
 !include "MUI2.nsh"
 
-Name "Bubble Todo 0.1.0"
-OutFile "BubbleTodo-0.1.0-x64-setup.exe"
+Name "Bubble Todo 0.2.0"
+OutFile "BubbleTodo-0.2.0-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\BubbleTodo"
 InstallDirRegKey HKCU "Software\BubbleTodo" "InstallDir"
 RequestExecutionLevel user
@@ -39,7 +39,7 @@ Section "Bubble Todo Core & MCP" SecMain
   CreateShortcut "$DESKTOP\Bubble Todo.lnk" "$INSTDIR\bubble-todo.exe"
 
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BubbleTodo" "DisplayName" "Bubble Todo (多栏便签)"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BubbleTodo" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BubbleTodo" "DisplayVersion" "0.2.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BubbleTodo" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BubbleTodo" "InstallLocation" "$INSTDIR"
 SectionEnd
@@ -53,6 +53,7 @@ Section "Uninstall"
   Delete "$INSTDIR\bubble-todo-mcp.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BubbleTodo"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BubbleTodo"
   DeleteRegKey HKCU "Software\BubbleTodo"
 SectionEnd

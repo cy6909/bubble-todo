@@ -153,6 +153,14 @@ pub fn update_settings(
     input: UpdateSettingsInput,
 ) -> Result<AppSettings, String> {
     let prev = state.db.get_settings().map_err(|e| e.to_string())?;
+
+    // Apply OS autostart registry change first so DB never diverges from OS state on failure
+    if let Some(target_auto_start) = input.auto_start {
+        if target_auto_start != prev.auto_start || target_auto_start != crate::autostart::is_autostart_enabled() {
+            crate::autostart::set_autostart_enabled(target_auto_start)?;
+        }
+    }
+
     let next = state.db.update_settings(input).map_err(|e| e.to_string())?;
 
     if let Some(win) = app.get_webview_window("main") {
@@ -166,6 +174,7 @@ pub fn update_settings(
         let _ = crate::register_wake_shortcut(&app, &next.global_shortcut);
     }
 
+    crate::sync_tray_menu(&app, &next);
     emit_board_updated(&app, "settings_updated");
     Ok(next)
 }
@@ -186,6 +195,7 @@ pub fn set_always_on_top(
             ..Default::default()
         })
         .map_err(|e| e.to_string())?;
+    crate::sync_tray_menu(&app, &next);
     Ok(next)
 }
 
@@ -196,6 +206,12 @@ pub fn hide_to_tray(app: AppHandle, state: State<'_, AppState>) -> Result<(), St
         let _ = win.hide();
         apply_windows_low_memory(&win, true);
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn exit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    crate::perform_clean_exit(&app, &state.db);
     Ok(())
 }
 

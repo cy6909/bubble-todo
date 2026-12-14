@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppSettings, ThemeStyle } from '../types';
-import { api, isTauriRuntime } from '../lib/api';
+import { isTauriRuntime } from '../lib/api';
 
 interface TopBarProps {
   settings: AppSettings;
@@ -24,6 +24,7 @@ interface TopBarProps {
   onOpenAiDrawer: () => void;
   onOpenSettings: () => void;
   onPreviewAmbient: () => void;
+  onRequestClose: () => void;
   onLockPopover: (locked: boolean) => void;
 }
 
@@ -38,6 +39,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAiDrawer,
   onOpenSettings,
   onPreviewAmbient,
+  onRequestClose,
   onLockPopover,
 }) => {
   const [showOpacity, setShowOpacity] = useState(false);
@@ -76,9 +78,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     }
   };
 
-  const handleHide = () => {
-    void api.hideToTray();
-  };
+  const closeTooltip =
+    settings.close_action === 'tray'
+      ? '缩小到系统托盘（Alt+Space 随时唤出）'
+      : settings.close_action === 'quit'
+      ? '关闭并退出 Bubble Todo'
+      : '关闭（可选择缩小至托盘或退出程序）';
 
   const toggleOpacityPopover = () => {
     const next = !showOpacity;
@@ -96,11 +101,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="flex items-center gap-1.5 mr-0.5">
           <button
             type="button"
-            onClick={handleHide}
-            title="隐藏至托盘（Alt+Space 随时唤出）"
-            className="w-3 h-3 rounded-full transition-transform hover:scale-110"
+            onClick={onRequestClose}
+            title={closeTooltip}
+            aria-label="关闭窗口"
+            className="group w-3 h-3 rounded-full flex items-center justify-center transition-transform hover:scale-110"
             style={{ background: '#EF7E74' }}
-          />
+          >
+            <X className="w-2 h-2 text-[#6E1A14] opacity-0 group-hover:opacity-100 transition-opacity" strokeWidth={3} />
+          </button>
           <button
             type="button"
             onClick={handleMinimize}

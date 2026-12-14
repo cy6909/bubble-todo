@@ -897,6 +897,18 @@ impl Database {
                         }
                     }
                 }
+                "close_action" => {
+                    if let Ok(v) = serde_json::from_str::<String>(&val) {
+                        if v == "ask" || v == "tray" || v == "quit" {
+                            settings.close_action = v;
+                        }
+                    }
+                }
+                "auto_start" => {
+                    if let Ok(v) = serde_json::from_str::<bool>(&val) {
+                        settings.auto_start = v;
+                    }
+                }
                 "window_bounds" => {
                     if let Ok(v) = serde_json::from_str::<WindowBounds>(&val) {
                         settings.window_bounds = Some(v);
@@ -985,6 +997,20 @@ impl Database {
         }
         if let Some(v) = input.min_column_width {
             upsert("min_column_width", serde_json::to_string(&v.clamp(180, 420))?)?;
+        }
+        if let Some(ref v) = input.close_action {
+            let norm = match v.trim() {
+                "ask" | "tray" | "quit" => v.trim(),
+                _ => {
+                    return Err(CoreError::Validation(
+                        "close_action must be 'ask', 'tray', or 'quit'".into(),
+                    ))
+                }
+            };
+            upsert("close_action", serde_json::to_string(norm)?)?;
+        }
+        if let Some(v) = input.auto_start {
+            upsert("auto_start", serde_json::to_string(&v)?)?;
         }
         if let Some(ref wb) = input.window_bounds {
             upsert("window_bounds", serde_json::to_string(wb)?)?;

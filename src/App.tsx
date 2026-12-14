@@ -23,6 +23,7 @@ import { QuickCapture } from './components/QuickCapture';
 import { Swimlane } from './components/Swimlane';
 import { AiSummaryDrawer } from './components/AiSummaryDrawer';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { CloseConfirmModal } from './components/CloseConfirmModal';
 
 const DEFAULT_SETTINGS: AppSettings = {
   idle_hide_seconds: 5,
@@ -38,6 +39,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   global_shortcut: 'Alt+Space',
   min_column_width: 220,
   api_port: 17890,
+  close_action: 'ask',
+  auto_start: false,
   window_bounds: null,
   reminder_pulse: DEFAULT_REMINDER_PULSE_CONFIG,
 };
@@ -52,6 +55,7 @@ export function App() {
   const [resizingAmbientWidth, setResizingAmbientWidth] = useState(false);
   const [showAiDrawer, setShowAiDrawer] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [inputLocked, setInputLocked] = useState(false);
   const [topbarPopoverLocked, setTopbarPopoverLocked] = useState(false);
   const [windowFocused, setWindowFocused] = useState(() =>
@@ -92,6 +96,7 @@ export function App() {
     expandedTaskId !== null ||
     showAiDrawer ||
     showSettings ||
+    showCloseDialog ||
     searchQuery.trim().length > 0;
 
   // Locking Ambient surface while dragging cards or resizing hidden card width
@@ -200,14 +205,30 @@ export function App() {
         const u4 = await listen<{ focused: boolean }>('window-focus-changed', (ev) => {
           setWindowFocused(Boolean(ev.payload?.focused));
         });
+        const u5 = await listen('request-close-dialog', () => {
+          setWindowFocused(true);
+          wakeToActive();
+          setShowCloseDialog(true);
+        });
+        const u6 = await listen('open-settings', () => {
+          setWindowFocused(true);
+          wakeToActive();
+          setShowSettings(true);
+        });
+        const u7 = await listen('enter-ambient', () => {
+          enterAmbientNow();
+        });
 
         if (disposed) {
           u1();
           u2();
           u3();
           u4();
+          u5();
+          u6();
+          u7();
         } else {
-          unlisteners.push(u1, u2, u3, u4);
+          unlisteners.push(u1, u2, u3, u4, u5, u6, u7);
         }
       })();
     }
@@ -220,7 +241,7 @@ export function App() {
       }
       for (const fn of unlisteners) fn();
     };
-  }, [refreshBoard, wakeToActive]);
+  }, [enterAmbientNow, refreshBoard, wakeToActive]);
 
   // Handlers
   const handleCreateTask = useCallback(
@@ -371,6 +392,38 @@ export function App() {
     });
   }, [wakeToActive]);
 
+  const handleRequestClose = useCallback(() => {
+    if (settings.close_action === 'tray') {
+      void api.hideToTray();
+    } else if (settings.close_action === 'quit') {
+      void api.exitApp();
+    } else {
+      setWindowFocused(true);
+      wakeToActive();
+      setShowCloseDialog(true);
+    }
+  }, [settings.close_action, wakeToActive]);
+
+  const handleConfirmClose = useCallback(
+    async (action: 'tray' | 'quit', remember: boolean) => {
+      setShowCloseDialog(false);
+      if (remember) {
+        try {
+          const updated = await api.updateSettings({ close_action: action });
+          setSettings(updated);
+        } catch {
+          setSettings((s) => ({ ...s, close_action: action }));
+        }
+      }
+      if (action === 'quit') {
+        await api.exitApp();
+      } else {
+        await api.hideToTray();
+      }
+    },
+    []
+  );
+
   const effectiveNowTick = Math.max(nowTick, liveNowMs);
 
   // Filter & group tasks per horizontal swimlane
@@ -431,6 +484,7 @@ export function App() {
           onOpenAiDrawer={() => setShowAiDrawer(true)}
           onOpenSettings={() => setShowSettings(true)}
           onPreviewAmbient={enterAmbientNow}
+          onRequestClose={handleRequestClose}
           onLockPopover={setTopbarPopoverLocked}
         />
         <QuickCapture
@@ -559,6 +613,13 @@ export function App() {
           onSeedDemo={handleSeedDemo}
           onPreviewPulse={handlePreviewPulse}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showCloseDialog && (
+        <CloseConfirmModal
+          onChoose={handleConfirmClose}
+          onCancel={() => setShowCloseDialog(false)}
         />
       )}
     </div>

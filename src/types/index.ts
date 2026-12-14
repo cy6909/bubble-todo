@@ -4,6 +4,7 @@ export type TaskStatus = 'todo' | 'done';
 export type BubbleTier = 'critical' | 'high' | 'normal' | 'done';
 export type ThemeStyle = 'pastel-bubble' | 'warm-dusk';
 export type VisibilityMode = 'active' | 'ambient' | 'deep-hidden';
+export type CloseAction = 'ask' | 'tray' | 'quit';
 
 export interface Pool {
   id: string;
@@ -78,6 +79,8 @@ export interface AppSettings {
   global_shortcut: string;
   min_column_width: number;
   api_port: number;
+  close_action: CloseAction;
+  auto_start: boolean;
   window_bounds: WindowBounds | null;
   reminder_pulse: ReminderPulseConfig;
 }

@@ -195,6 +195,8 @@ pub struct AppSettings {
     pub global_shortcut: String,
     pub min_column_width: u32,
     pub api_port: u16,
+    pub close_action: String, // "ask" | "tray" | "quit"
+    pub auto_start: bool,
     pub window_bounds: Option<WindowBounds>,
     pub reminder_pulse: ReminderPulseConfig,
 }
@@ -215,6 +217,8 @@ impl Default for AppSettings {
             global_shortcut: "Alt+Space".to_string(),
             min_column_width: 220,
             api_port: 17890,
+            close_action: "ask".to_string(),
+            auto_start: false,
             window_bounds: None,
             reminder_pulse: ReminderPulseConfig::default(),
         }
@@ -235,6 +239,8 @@ pub struct UpdateSettingsInput {
     pub always_on_top: Option<bool>,
     pub global_shortcut: Option<String>,
     pub min_column_width: Option<u32>,
+    pub close_action: Option<String>,
+    pub auto_start: Option<bool>,
     pub window_bounds: Option<WindowBounds>,
     pub reminder_pulse: Option<ReminderPulseConfig>,
 }

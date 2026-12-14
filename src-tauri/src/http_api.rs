@@ -210,8 +210,14 @@ async fn update_settings(
     State(st): State<HttpState>,
     Json(input): Json<UpdateSettingsInput>,
 ) -> impl IntoResponse {
+    if let Some(target_auto_start) = input.auto_start {
+        if let Err(e) = crate::autostart::set_autostart_enabled(target_auto_start) {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response();
+        }
+    }
     match st.db.update_settings(input) {
         Ok(settings) => {
+            crate::sync_tray_menu(&st.app, &settings);
             st.notify_ui("http_update_settings");
             (StatusCode::OK, Json(json!(settings))).into_response()
         }

@@ -359,4 +359,38 @@ mod tests {
             .unwrap();
         assert_eq!(updated.reminder_pulse, custom);
     }
+
+    #[test]
+    fn test_close_action_and_autostart_settings_persistence() {
+        let db = Database::open_in_memory().unwrap();
+        let def = db.get_settings().unwrap();
+        assert_eq!(def.close_action, "ask");
+        assert!(!def.auto_start);
+
+        let u1 = db
+            .update_settings(UpdateSettingsInput {
+                close_action: Some("tray".into()),
+                auto_start: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(u1.close_action, "tray");
+        assert!(u1.auto_start);
+
+        let u2 = db
+            .update_settings(UpdateSettingsInput {
+                close_action: Some("quit".into()),
+                auto_start: Some(false),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(u2.close_action, "quit");
+        assert!(!u2.auto_start);
+
+        let invalid = db.update_settings(UpdateSettingsInput {
+            close_action: Some("bogus".into()),
+            ..Default::default()
+        });
+        assert!(invalid.is_err());
+    }
 }

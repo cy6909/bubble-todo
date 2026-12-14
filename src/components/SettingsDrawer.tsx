@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Bell, Plus, RotateCcw, Settings, Sparkles, Trash2, X } from 'lucide-react';
 import type {
   AppSettings,
+  CloseAction,
   CreatePoolInput,
   Pool,
   PulseEffectStyle,
@@ -48,6 +49,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [themeStyle, setThemeStyle] = useState<ThemeStyle>(settings.theme_style);
   const [shortcut, setShortcut] = useState(settings.global_shortcut);
   const [minColWidth, setMinColWidth] = useState(settings.min_column_width);
+  const [closeAction, setCloseAction] = useState<CloseAction>(settings.close_action ?? 'ask');
+  const [autoStart, setAutoStart] = useState<boolean>(settings.auto_start ?? false);
   const [pulseCfg, setPulseCfg] = useState<ReminderPulseConfig>(
     settings.reminder_pulse ?? DEFAULT_REMINDER_PULSE_CONFIG
   );
@@ -84,6 +87,8 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         theme_style: themeStyle,
         global_shortcut: shortcut.trim() || 'Alt+Space',
         min_column_width: minColWidth,
+        close_action: closeAction,
+        auto_start: autoStart,
         reminder_pulse: pulseCfg,
       });
       setStatusMsg('设置已保存并立即生效');
@@ -295,6 +300,63 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
                     border: '1px solid var(--input-border)',
                   }}
                 />
+              </div>
+            </div>
+
+            {/* Startup & Window Close Behavior */}
+            <div
+              className="p-2.5 rounded-xl space-y-2"
+              style={{ background: 'var(--btn-bg)', border: '1px solid var(--chip-border)' }}
+            >
+              <label className="flex items-center justify-between cursor-pointer">
+                <div>
+                  <div className="font-semibold text-xs">开机自启动</div>
+                  <div className="text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                    登录 Windows 时自动在桌面启动（亦可右键系统托盘快捷开关）
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoStart}
+                  onChange={(e) => setAutoStart(e.target.checked)}
+                />
+              </label>
+
+              <div className="pt-1.5" style={{ borderTop: '1px solid var(--chip-border)' }}>
+                <div className="text-[11px] mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  点击关闭按钮时行为
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['ask', '每次询问'],
+                      ['tray', '缩小至托盘'],
+                      ['quit', '直接退出'],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setCloseAction(val)}
+                      className="py-1.5 px-2 rounded-lg text-[11px] font-medium transition-all"
+                      style={
+                        closeAction === val
+                          ? {
+                              background: 'var(--btn-active-bg)',
+                              color: 'var(--btn-active-text)',
+                              border: '1px solid var(--accent)',
+                            }
+                          : {
+                              background: 'var(--input-bg)',
+                              color: 'var(--text-secondary)',
+                              border: '1px solid transparent',
+                            }
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </section>
@@ -686,14 +748,24 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           className="px-4 py-2 text-[10.5px] flex justify-between"
           style={{ borderTop: '1px solid var(--chip-border)', color: 'var(--text-muted)' }}
         >
-          <span>Bubble Todo v0.1.0 · Tauri 2 + SQLite WAL</span>
-          <button
-            type="button"
-            onClick={() => void api.hideToTray()}
-            className="hover:underline"
-          >
-            隐藏至托盘
-          </button>
+          <span>Bubble Todo v0.2.0 · Tauri 2 + SQLite WAL</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void api.hideToTray()}
+              className="hover:underline"
+            >
+              缩小至托盘
+            </button>
+            <button
+              type="button"
+              onClick={() => void api.exitApp()}
+              className="hover:underline"
+              style={{ color: 'var(--danger)' }}
+            >
+              退出程序
+            </button>
+          </div>
         </div>
       </div>
     </div>
