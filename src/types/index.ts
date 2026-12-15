@@ -115,8 +115,17 @@ export interface DiscoveredPeer {
   last_seen_ms: number;
 }
 
+export interface LanIpCandidate {
+  ip: string;
+  adapter: string;
+  broadcast: string;
+  kind: string;
+}
+
 export interface LanStatusInfo {
   local_ip: string;
+  local_adapter?: string;
+  candidate_ips?: LanIpCandidate[];
   lan_port: number;
   discovery_port: number;
   enabled: boolean;

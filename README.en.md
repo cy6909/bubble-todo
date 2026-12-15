@@ -57,7 +57,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 Download the latest release from [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest):
 
-1. **Recommended — Installer (`BubbleTodo-0.4.1-x64-setup.exe`)**
+1. **Recommended — Installer (`BubbleTodo-0.4.2-x64-setup.exe`)**
    - Per-user installation (no administrator privileges required), installs to `%LOCALAPPDATA%\BubbleTodo\`.
    - Installs **both** the desktop app (`bubble-todo.exe`) and the MCP server (`bubble-todo-mcp.exe`), plus Start Menu and Desktop shortcuts.
 2. **Portable Binaries**: Download `bubble-todo.exe` and `bubble-todo-mcp.exe` directly into any folder and run immediately.

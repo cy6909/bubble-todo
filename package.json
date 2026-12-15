@@ -1,7 +1,7 @@
 {
   "name": "bubble-todo",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Ultra-low-memory horizontal multi-column floating desktop sticky todo app with auto-pooling, bubble scoring, daily snapshots, and native MCP support",
   "type": "module",
   "scripts": {

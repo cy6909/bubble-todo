@@ -250,7 +250,10 @@ export const LanPeersDrawer: React.FC<LanPeersDrawerProps> = ({
     setMsg({ kind: 'ok', text: '全局负责人显示别名已保存（仅改变本地展示，不修改实际存储值）' });
   };
 
-  const shareAddress = status ? `${status.local_ip}:${status.lan_port}` : `127.0.0.1:${lanDraft.lan_port}`;
+  const [selectedShareIp, setSelectedShareIp] = useState<string | null>(null);
+  const effectiveShareIp = selectedShareIp || status?.local_ip || '127.0.0.1';
+  const shareAddress = `${effectiveShareIp}:${status?.lan_port ?? lanDraft.lan_port}`;
+  const candidateIps = status?.candidate_ips ?? [];
 
   return (
     <div
@@ -343,22 +346,51 @@ export const LanPeersDrawer: React.FC<LanPeersDrawerProps> = ({
                   </label>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg" style={{ background: 'var(--input-bg)' }}>
-                  <div className="min-w-0">
-                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                      本机局域网地址（发给同事可直接连接）
+                <div className="px-2.5 py-1.5 rounded-lg space-y-1.5" style={{ background: 'var(--input-bg)' }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        本机局域网地址{status?.local_adapter ? `（${status.local_adapter}，已自动跳过 TUN/虚拟网卡）` : ''}
+                      </div>
+                      <div className="font-mono font-semibold text-xs truncate">{shareAddress}</div>
                     </div>
-                    <div className="font-mono font-semibold text-xs truncate">{shareAddress}</div>
+                    <button
+                      type="button"
+                      onClick={() => void copyText('addr', shareAddress)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] shrink-0"
+                      style={{ background: 'var(--btn-bg)' }}
+                    >
+                      {copiedKey === 'addr' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedKey === 'addr' ? '已复制' : '复制'}</span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void copyText('addr', shareAddress)}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] shrink-0"
-                    style={{ background: 'var(--btn-bg)' }}
-                  >
-                    {copiedKey === 'addr' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    <span>{copiedKey === 'addr' ? '已复制' : '复制'}</span>
-                  </button>
+
+                  {candidateIps.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                      <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        可用网卡：
+                      </span>
+                      {candidateIps.map((c) => {
+                        const active = effectiveShareIp === c.ip;
+                        return (
+                          <button
+                            key={c.ip}
+                            type="button"
+                            onClick={() => setSelectedShareIp(c.ip)}
+                            className="px-1.5 py-0.5 rounded-md text-[10px] font-mono transition-colors"
+                            style={
+                              active
+                                ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                                : { background: 'var(--btn-bg)', color: 'var(--text-secondary)' }
+                            }
+                            title={`${c.adapter}（广播 ${c.broadcast}）`}
+                          >
+                            {c.adapter} · {c.ip}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

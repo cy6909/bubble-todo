@@ -748,7 +748,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           className="px-4 py-2 text-[10.5px] flex justify-between"
           style={{ borderTop: '1px solid var(--chip-border)', color: 'var(--text-muted)' }}
         >
-          <span>Bubble Todo v0.4.1 · Tauri 2 + SQLite WAL</span>
+          <span>Bubble Todo v0.4.2 · Tauri 2 + SQLite WAL</span>
           <div className="flex items-center gap-3">
             <button
               type="button"

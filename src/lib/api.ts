@@ -457,7 +457,7 @@ export const api = {
       return tauriInvoke<RuntimeInfo>('get_runtime_info');
     }
     return {
-      version: '0.4.1',
+      version: '0.4.2',
       db_path: 'browser-preview',
       api_url: LOCAL_API_BASE,
       mcp_http_default_url: 'http://127.0.0.1:17891/mcp',

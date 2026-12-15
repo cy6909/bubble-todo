@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket as StdUdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,8 +39,18 @@ pub struct DiscoveredPeer {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanIpCandidate {
+    pub ip: String,
+    pub adapter: String,
+    pub broadcast: String,
+    pub kind: String, // "lan" | "vpn" | "other"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LanStatusInfo {
     pub local_ip: String,
+    pub local_adapter: String,
+    pub candidate_ips: Vec<LanIpCandidate>,
     pub lan_port: u16,
     pub discovery_port: u16,
     pub enabled: bool,
@@ -84,6 +94,30 @@ struct UdpPacket {
     lan_port: u16,
     require_code: bool,
     allow_write: bool,
+    #[serde(default)]
+    advertised_host: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawAdapterCandidate {
+    ip: Ipv4Addr,
+    prefix_len: u8,
+    adapter: String,
+    description: String,
+    if_type: u32,
+    is_up: bool,
+    has_gateway: bool,
+    metric: u32,
+}
+
+#[derive(Debug, Clone)]
+struct RankedLanInterface {
+    ip: Ipv4Addr,
+    broadcast: Ipv4Addr,
+    prefix_len: u8,
+    adapter: String,
+    kind: &'static str,
+    score: i32,
 }
 
 #[derive(Clone)]
@@ -116,8 +150,28 @@ impl LanRuntime {
 
     pub fn get_status(&self) -> LanStatusInfo {
         let lan = self.db.get_settings().map(|s| s.lan).unwrap_or_default();
+        let interfaces = enumerate_ranked_lan_interfaces();
+        let primary = interfaces.first();
+        let local_ip = primary
+            .map(|i| i.ip.to_string())
+            .unwrap_or_else(|| detect_local_ipv4());
+        let local_adapter = primary
+            .map(|i| i.adapter.clone())
+            .unwrap_or_else(|| "默认网卡".to_string());
+        let candidate_ips = interfaces
+            .into_iter()
+            .map(|i| LanIpCandidate {
+                ip: i.ip.to_string(),
+                adapter: i.adapter,
+                broadcast: i.broadcast.to_string(),
+                kind: i.kind.to_string(),
+            })
+            .collect();
+
         LanStatusInfo {
-            local_ip: detect_local_ipv4(),
+            local_ip,
+            local_adapter,
+            candidate_ips,
             lan_port: self.lan_port,
             discovery_port: self.discovery_port,
             enabled: lan.enabled,
@@ -128,8 +182,8 @@ impl LanRuntime {
         }
     }
 
-    /// Broadcast a lightweight discovery probe so LAN teammates respond within ~200ms,
-    /// and return currently active peers (pruning stale ones unseen for > 25s).
+    /// Broadcast per-interface directed UDP discovery probes (bypassing TUN default-route hijacking)
+    /// and return currently active discovered peers (pruning stale ones unseen for > 25s).
     pub fn list_and_probe_peers(&self) -> Vec<DiscoveredPeer> {
         self.send_udp_probe();
         let now_ms = Local::now().timestamp_millis();
@@ -149,7 +203,64 @@ impl LanRuntime {
 
     fn send_udp_probe(&self) {
         let lan = self.db.get_settings().map(|s| s.lan).unwrap_or_default();
-        let pkt = UdpPacket {
+        let interfaces = enumerate_ranked_lan_interfaces();
+        let discovery_port = self.discovery_port;
+        let rt_clone = self.clone();
+
+        for iface in &interfaces {
+            let pkt = UdpPacket {
+                kind: "discover".to_string(),
+                app: "bubble-todo".to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                node_id: lan.node_id.clone(),
+                display_name: lan.display_name.clone(),
+                lan_port: self.lan_port,
+                require_code: !lan.pair_code.is_empty(),
+                allow_write: lan.allow_write,
+                advertised_host: iface.ip.to_string(),
+            };
+            let Ok(bytes) = serde_json::to_vec(&pkt) else {
+                continue;
+            };
+            // Bind directly to each physical/VPN adapter's IPv4 so Windows sends straight out
+            // that NIC (bypassing TUN/Mihomo 0.0.0.0/0 & 255.255.255.255 routing overrides!).
+            if let Ok(sock) = StdUdpSocket::bind(SocketAddr::new(IpAddr::V4(iface.ip), 0)) {
+                let _ = sock.set_broadcast(true);
+                let _ = sock.send_to(
+                    &bytes,
+                    SocketAddr::new(IpAddr::V4(iface.broadcast), discovery_port),
+                );
+                let _ = sock.send_to(
+                    &bytes,
+                    SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), discovery_port),
+                );
+
+                // Briefly listen for stateful firewall-friendly unicast replies on this ephemeral socket
+                let _ = sock.set_read_timeout(Some(Duration::from_millis(320)));
+                let rt_inner = rt_clone.clone();
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 2048];
+                    let deadline = std::time::Instant::now() + Duration::from_millis(450);
+                    while std::time::Instant::now() < deadline {
+                        match sock.recv_from(&mut buf) {
+                            Ok((len, src)) => {
+                                if let Ok(reply_pkt) = serde_json::from_slice::<UdpPacket>(&buf[..len]) {
+                                    rt_inner.record_discovered_packet(&reply_pkt, src);
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                });
+            }
+        }
+
+        // Loopback probe so two local test instances on the same PC always discover cleanly
+        let fallback_host = interfaces
+            .first()
+            .map(|i| i.ip.to_string())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let lo_pkt = UdpPacket {
             kind: "discover".to_string(),
             app: "bubble-todo".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -158,17 +269,51 @@ impl LanRuntime {
             lan_port: self.lan_port,
             require_code: !lan.pair_code.is_empty(),
             allow_write: lan.allow_write,
+            advertised_host: fallback_host,
         };
-        let Ok(bytes) = serde_json::to_vec(&pkt) else {
+        if let Ok(bytes) = serde_json::to_vec(&lo_pkt) {
+            if let Ok(sock) = StdUdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)) {
+                let _ = sock.send_to(
+                    &bytes,
+                    SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), discovery_port),
+                );
+            }
+        }
+    }
+
+    fn record_discovered_packet(&self, pkt: &UdpPacket, src: SocketAddr) {
+        if pkt.app != "bubble-todo" || pkt.node_id.is_empty() {
+            return;
+        }
+        let Ok(my_lan) = self.db.get_settings().map(|s| s.lan) else {
             return;
         };
-        if let Ok(sock) = StdUdpSocket::bind("0.0.0.0:0") {
-            let _ = sock.set_broadcast(true);
-            let target = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), self.discovery_port);
-            let _ = sock.send_to(&bytes, target);
-            // Also send to loopback so two local test instances discover each other cleanly
-            let local_target = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), self.discovery_port);
-            let _ = sock.send_to(&bytes, local_target);
+        if pkt.node_id == my_lan.node_id {
+            return;
+        }
+
+        let Some(host) = resolve_peer_host(&pkt.advertised_host, src.ip()) else {
+            return;
+        };
+
+        let now_ms = Local::now().timestamp_millis();
+        if let Ok(mut map) = self.discovered.lock() {
+            map.insert(
+                pkt.node_id.clone(),
+                DiscoveredPeer {
+                    node_id: pkt.node_id.clone(),
+                    display_name: pkt.display_name.clone(),
+                    host,
+                    lan_port: pkt.lan_port,
+                    require_code: pkt.require_code,
+                    allow_write: pkt.allow_write,
+                    version: pkt.version.clone(),
+                    last_seen_ms: now_ms,
+                },
+            );
+            if map.len() > 128 {
+                map.retain(|_, p| now_ms - p.last_seen_ms <= 25_000);
+            }
         }
     }
 
@@ -324,22 +469,362 @@ async fn parse_peer_response<T: serde::de::DeserializeOwned>(
     serde_json::from_str::<T>(&text).map_err(|e| format!("解析同事返回数据失败: {}", e))
 }
 
-/// Detect primary local LAN IPv4 without sending any packets (works on offline LAN too).
-pub fn detect_local_ipv4() -> String {
-    for probe in ["192.168.1.1:80", "10.0.0.1:80", "8.8.8.8:80"] {
+// ==================== TUN-RESILIENT ADAPTER & IP DETECTION ====================
+
+fn is_fake_ip_or_tun_range(ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    // 198.18.0.0/15 (RFC 2544) — used universally by Clash / Mihomo / v2rayN / Surge Fake-IP TUN!
+    a == 198 && (b == 18 || b == 19)
+}
+
+fn is_unusable_ipv4(ip: Ipv4Addr) -> bool {
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_link_local() // 169.254.0.0/16 disconnected APIPA
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || is_fake_ip_or_tun_range(ip)
+}
+
+fn is_tun_or_proxy_adapter(name: &str, desc: &str, if_type: u32) -> bool {
+    // IF_TYPE_TUNNEL (131), IF_TYPE_PPP (23)
+    if if_type == 131 || if_type == 23 {
+        return true;
+    }
+    let hay = format!("{} {}", name.to_lowercase(), desc.to_lowercase());
+    let signatures = [
+        "mihomo",
+        "clash",
+        "wintun",
+        "utun",
+        "sing-box",
+        "singbox",
+        "v2ray",
+        "nekoray",
+        "nekobox",
+        "hiddify",
+        "shadowrocket",
+        "surge",
+        "tun2socks",
+        "fakesip",
+        "fake-ip",
+    ];
+    if signatures.iter().any(|sig| hay.contains(sig)) {
+        return true;
+    }
+    // Separate token checks for short words like "tun" / "tap" so we don't falsely exclude e.g. "ethernet"
+    hay.split(|c: char| !c.is_alphanumeric())
+        .any(|tok| matches!(tok, "tun" | "tap" | "meta"))
+}
+
+fn is_host_virtual_switch(name: &str, desc: &str) -> bool {
+    let hay = format!("{} {}", name.to_lowercase(), desc.to_lowercase());
+    let switches = [
+        "vethernet",
+        "wsl",
+        "hyper-v",
+        "docker",
+        "vmware",
+        "virtualbox",
+        "vbox",
+        "host-only",
+        "npcap",
+        "loopback",
+        "pseudo",
+        "teredo",
+        "isatap",
+    ];
+    switches.iter().any(|s| hay.contains(s))
+}
+
+fn is_mesh_vpn_adapter(name: &str, desc: &str, ip: Ipv4Addr) -> bool {
+    let [a, b, _, _] = ip.octets();
+    // 100.64.0.0/10 (Tailscale / CGNAT)
+    if a == 100 && (64..=127).contains(&b) {
+        return true;
+    }
+    let hay = format!("{} {}", name.to_lowercase(), desc.to_lowercase());
+    let vpns = [
+        "zerotier",
+        "tailscale",
+        "wireguard",
+        "openvpn",
+        "sangfor",
+        "easyconnect",
+        "anyconnect",
+        "cisco",
+        "fortinet",
+        "globalprotect",
+    ];
+    vpns.iter().any(|v| hay.contains(v))
+}
+
+fn ipv4_directed_broadcast(ip: Ipv4Addr, prefix_len: u8) -> Ipv4Addr {
+    let plen = prefix_len.clamp(1, 31) as u32;
+    let mask = u32::MAX.checked_shl(32 - plen).unwrap_or(0);
+    Ipv4Addr::from(u32::from(ip) | !mask)
+}
+
+fn rank_candidates(raw: Vec<RawAdapterCandidate>) -> Vec<RankedLanInterface> {
+    let mut ranked = Vec::new();
+    let mut seen_ips = HashSet::new();
+
+    for c in raw {
+        if !c.is_up || is_unusable_ipv4(c.ip) {
+            continue;
+        }
+        if is_tun_or_proxy_adapter(&c.adapter, &c.description, c.if_type) {
+            continue;
+        }
+        if is_host_virtual_switch(&c.adapter, &c.description) {
+            continue;
+        }
+        if !seen_ips.insert(c.ip) {
+            continue;
+        }
+
+        let is_vpn = is_mesh_vpn_adapter(&c.adapter, &c.description, c.ip);
+        let is_physical_ethernet = c.if_type == 6 && !is_vpn;
+        let is_physical_wifi = c.if_type == 71 && !is_vpn;
+
+        let [a, b, _, _] = c.ip.octets();
+        let mut score: i32 = 0;
+
+        if is_physical_ethernet {
+            score += 320;
+        } else if is_physical_wifi {
+            score += 300;
+        } else if is_vpn {
+            score += 60;
+        } else {
+            score += 120;
+        }
+
+        if c.has_gateway {
+            score += 40;
+        }
+
+        // Standard RFC1918 LAN preference: 192.168.x.x > 172.16-31.x.x > 10.x.x.x
+        if a == 192 && b == 168 {
+            score += 50;
+        } else if a == 172 && (16..=31).contains(&b) {
+            score += 35;
+        } else if a == 10 {
+            score += 25;
+        }
+
+        // Slight tie-breaker for lower Windows interface metric among physical NICs
+        score -= (c.metric.min(1000) / 50) as i32;
+
+        let kind = if is_physical_ethernet || is_physical_wifi {
+            "lan"
+        } else if is_vpn {
+            "vpn"
+        } else {
+            "other"
+        };
+
+        ranked.push(RankedLanInterface {
+            ip: c.ip,
+            broadcast: ipv4_directed_broadcast(c.ip, c.prefix_len),
+            prefix_len: c.prefix_len,
+            adapter: if c.adapter.is_empty() {
+                "网络适配器".to_string()
+            } else {
+                c.adapter
+            },
+            kind,
+            score,
+        });
+    }
+
+    ranked.sort_by(|a, b| b.score.cmp(&a.score).then(a.ip.cmp(&b.ip)));
+    ranked
+}
+
+#[cfg(target_os = "windows")]
+fn enumerate_raw_windows_adapters() -> Vec<RawAdapterCandidate> {
+    use windows_core::PWSTR;
+    use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST,
+        GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    unsafe fn pwstr_to_string(ptr: PWSTR) -> String {
+        if ptr.is_null() {
+            return String::new();
+        }
+        let mut len = 0usize;
+        while *ptr.0.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr.0, len))
+    }
+
+    let flags = GAA_FLAG_SKIP_ANYCAST
+        | GAA_FLAG_SKIP_MULTICAST
+        | GAA_FLAG_SKIP_DNS_SERVER
+        | GAA_FLAG_INCLUDE_GATEWAYS;
+
+    let mut buf_len: u32 = 32 * 1024;
+    let mut buf: Vec<u8> = vec![0u8; buf_len as usize];
+
+    let mut rc = ERROR_BUFFER_OVERFLOW.0;
+    for _ in 0..3 {
+        if buf.len() < buf_len as usize {
+            buf.resize(buf_len as usize, 0);
+        }
+        rc = unsafe {
+            GetAdaptersAddresses(
+                AF_INET.0 as u32,
+                flags,
+                None,
+                Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+                &mut buf_len,
+            )
+        };
+        if rc != ERROR_BUFFER_OVERFLOW.0 {
+            break;
+        }
+    }
+    if rc != 0 {
+        log_line("WARN", &format!("GetAdaptersAddresses failed with error {}", rc));
+        return Vec::new();
+    }
+
+    let mut out = Vec::new();
+    unsafe {
+        let mut cur = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+        while !cur.is_null() {
+            let ad = &*cur;
+            let is_up = ad.OperStatus == IfOperStatusUp;
+            let adapter = pwstr_to_string(ad.FriendlyName);
+            let description = pwstr_to_string(ad.Description);
+            let has_gateway = !ad.FirstGatewayAddress.is_null();
+
+            let mut ua = ad.FirstUnicastAddress;
+            while !ua.is_null() {
+                let addr_item = &*ua;
+                let sa = addr_item.Address.lpSockaddr;
+                if !sa.is_null() && (*sa).sa_family == AF_INET {
+                    let sin = &*(sa as *const SOCKADDR_IN);
+                    let ip = Ipv4Addr::from(sin.sin_addr.S_un.S_addr.to_ne_bytes());
+                    out.push(RawAdapterCandidate {
+                        ip,
+                        prefix_len: addr_item.OnLinkPrefixLength,
+                        adapter: adapter.clone(),
+                        description: description.clone(),
+                        if_type: ad.IfType,
+                        is_up,
+                        has_gateway,
+                        metric: ad.Ipv4Metric,
+                    });
+                }
+                ua = addr_item.Next;
+            }
+            cur = ad.Next;
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "windows"))]
+fn enumerate_raw_windows_adapters() -> Vec<RawAdapterCandidate> {
+    Vec::new()
+}
+
+fn enumerate_ranked_lan_interfaces() -> Vec<RankedLanInterface> {
+    let win_list = enumerate_raw_windows_adapters();
+    let ranked = rank_candidates(win_list);
+    if !ranked.is_empty() {
+        return ranked;
+    }
+
+    // Fallback for non-Windows or constrained environments: filter probes to reject 198.18.0.0/15 & 169.254.0.0/16
+    let mut fallback = Vec::new();
+    for probe in ["192.168.1.1:80", "192.168.0.1:80", "172.16.0.1:80", "10.0.0.1:80", "8.8.8.8:80"] {
         if let Ok(sock) = StdUdpSocket::bind("0.0.0.0:0") {
             if sock.connect(probe).is_ok() {
                 if let Ok(addr) = sock.local_addr() {
                     if let IpAddr::V4(ip) = addr.ip() {
-                        if !ip.is_loopback() && !ip.is_unspecified() {
-                            return ip.to_string();
+                        if !is_unusable_ipv4(ip) && !fallback.iter().any(|x: &RankedLanInterface| x.ip == ip) {
+                            fallback.push(RankedLanInterface {
+                                ip,
+                                broadcast: ipv4_directed_broadcast(ip, 24),
+                                prefix_len: 24,
+                                adapter: "本地路由网卡".to_string(),
+                                kind: "lan",
+                                score: 100,
+                            });
                         }
                     }
                 }
             }
         }
     }
+    fallback
+}
+
+/// Detect primary local LAN IPv4 without sending any packets (filters out TUN / Fake-IP / WSL / APIPA).
+pub fn detect_local_ipv4() -> String {
+    if let Some(best) = enumerate_ranked_lan_interfaces().first() {
+        return best.ip.to_string();
+    }
     "127.0.0.1".to_string()
+}
+
+/// Resolve the best reachable peer HTTP host from a UDP discovery packet:
+/// - Rejects TUN fake-IPs (`198.18.0.0/15`), APIPA (`169.254.0.0/16`), and unspecified IPs.
+/// - Preserves loopback (`127.0.0.1`) for local multi-instance development & E2E verification.
+/// - Prefers validated `advertised_host` if `src_ip` is unusable or TUN-rewritten.
+fn resolve_peer_host(advertised_host: &str, src_ip: IpAddr) -> Option<String> {
+    let adv_ip = advertised_host
+        .trim()
+        .parse::<Ipv4Addr>()
+        .ok()
+        .filter(|ip| !is_unusable_ipv4(*ip));
+
+    match src_ip {
+        IpAddr::V4(v4) => {
+            if v4.is_loopback() {
+                return Some(v4.to_string());
+            }
+            if is_unusable_ipv4(v4) {
+                return adv_ip.map(|ip| ip.to_string());
+            }
+            // Normal LAN packet: both src_ip and advertised_host are real; prefer advertised_host when same,
+            // or src_ip directly if peer advertised a non-matching NIC.
+            if let Some(a) = adv_ip {
+                Some(a.to_string())
+            } else {
+                Some(v4.to_string())
+            }
+        }
+        IpAddr::V6(_) => adv_ip.map(|ip| ip.to_string()),
+    }
+}
+
+fn best_advertised_host_for_peer(peer_ip: IpAddr) -> String {
+    let ifaces = enumerate_ranked_lan_interfaces();
+    if let IpAddr::V4(p4) = peer_ip {
+        if p4.is_loopback() {
+            return "127.0.0.1".to_string();
+        }
+        // Prefer local interface sharing the same subnet prefix as the requester!
+        for i in &ifaces {
+            let mask = u32::MAX.checked_shl(32 - (i.prefix_len.clamp(1, 32) as u32)).unwrap_or(0);
+            if (u32::from(i.ip) & mask) == (u32::from(p4) & mask) {
+                return i.ip.to_string();
+            }
+        }
+    }
+    ifaces
+        .first()
+        .map(|i| i.ip.to_string())
+        .unwrap_or_else(|| "127.0.0.1".to_string())
 }
 
 // ==================== DEDICATED LAN HTTP SERVER (0.0.0.0:{lan_port}) ====================
@@ -572,9 +1057,10 @@ pub async fn start_lan_udp_discovery(rt: LanRuntime) {
         &format!("UDP LAN discovery listening on 0.0.0.0:{}", rt.discovery_port),
     );
 
-    // Periodic lightweight beacon task (every 5s only when lan.enabled == true)
+    // Periodic lightweight beacon task (every 5s only when lan.enabled == true).
+    // Sends per-interface from each real NIC IP to its subnet directed broadcast (and limited broadcast),
+    // so TUN adapters never swallow or mislabel beacons!
     let rt_beacon = rt.clone();
-    let sock_beacon = Arc::clone(&sock);
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -586,19 +1072,34 @@ pub async fn start_lan_udp_discovery(rt: LanRuntime) {
             if !settings.lan.enabled {
                 continue;
             }
-            let pkt = UdpPacket {
-                kind: "beacon".to_string(),
-                app: "bubble-todo".to_string(),
-                version: env!("CARGO_PKG_VERSION").to_string(),
-                node_id: settings.lan.node_id,
-                display_name: settings.lan.display_name,
-                lan_port: rt_beacon.lan_port,
-                require_code: !settings.lan.pair_code.is_empty(),
-                allow_write: settings.lan.allow_write,
-            };
-            if let Ok(bytes) = serde_json::to_vec(&pkt) {
-                let target = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), rt_beacon.discovery_port);
-                let _ = sock_beacon.send_to(&bytes, target).await;
+            let interfaces = enumerate_ranked_lan_interfaces();
+            for iface in &interfaces {
+                let pkt = UdpPacket {
+                    kind: "beacon".to_string(),
+                    app: "bubble-todo".to_string(),
+                    version: env!("CARGO_PKG_VERSION").to_string(),
+                    node_id: settings.lan.node_id.clone(),
+                    display_name: settings.lan.display_name.clone(),
+                    lan_port: rt_beacon.lan_port,
+                    require_code: !settings.lan.pair_code.is_empty(),
+                    allow_write: settings.lan.allow_write,
+                    advertised_host: iface.ip.to_string(),
+                };
+                if let Ok(bytes) = serde_json::to_vec(&pkt) {
+                    if let Ok(send_sock) =
+                        StdUdpSocket::bind(SocketAddr::new(IpAddr::V4(iface.ip), 0))
+                    {
+                        let _ = send_sock.set_broadcast(true);
+                        let _ = send_sock.send_to(
+                            &bytes,
+                            SocketAddr::new(IpAddr::V4(iface.broadcast), rt_beacon.discovery_port),
+                        );
+                        let _ = send_sock.send_to(
+                            &bytes,
+                            SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), rt_beacon.discovery_port),
+                        );
+                    }
+                }
             }
         }
     });
@@ -623,30 +1124,11 @@ pub async fn start_lan_udp_discovery(rt: LanRuntime) {
             continue;
         }
 
-        // Record peer regardless of whether it was a beacon or discover packet
-        let now_ms = Local::now().timestamp_millis();
-        if let Ok(mut map) = rt.discovered.lock() {
-            map.insert(
-                pkt.node_id.clone(),
-                DiscoveredPeer {
-                    node_id: pkt.node_id.clone(),
-                    display_name: pkt.display_name.clone(),
-                    host: src.ip().to_string(),
-                    lan_port: pkt.lan_port,
-                    require_code: pkt.require_code,
-                    allow_write: pkt.allow_write,
-                    version: pkt.version.clone(),
-                    last_seen_ms: now_ms,
-                },
-            );
-            // Bound map size defensively
-            if map.len() > 128 {
-                map.retain(|_, p| now_ms - p.last_seen_ms <= 25_000);
-            }
-        }
+        rt.record_discovered_packet(&pkt, src);
 
-        // If peer asked to discover, reply immediately with our beacon when sharing is enabled
+        // If peer asked to discover, reply immediately with our beacon (matching the peer's subnet IP)
         if pkt.kind == "discover" && my_lan.enabled {
+            let reply_host = best_advertised_host_for_peer(src.ip());
             let reply = UdpPacket {
                 kind: "beacon".to_string(),
                 app: "bubble-todo".to_string(),
@@ -656,10 +1138,102 @@ pub async fn start_lan_udp_discovery(rt: LanRuntime) {
                 lan_port: rt.lan_port,
                 require_code: !my_lan.pair_code.is_empty(),
                 allow_write: my_lan.allow_write,
+                advertised_host: reply_host,
             };
             if let Ok(bytes) = serde_json::to_vec(&reply) {
+                // Reply both to stateful ephemeral src port AND peer's discovery listener port
                 let _ = sock.send_to(&bytes, src).await;
+                if src.port() != rt.discovery_port {
+                    let _ = sock
+                        .send_to(&bytes, SocketAddr::new(src.ip(), rt.discovery_port))
+                        .await;
+                }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_tun_and_virtual_adapters_filtered_and_lan_prioritized() {
+        let raw = vec![
+            RawAdapterCandidate {
+                ip: Ipv4Addr::new(198, 18, 0, 1),
+                prefix_len: 30,
+                adapter: "Mihomo".into(),
+                description: "Mihomo Tunnel".into(),
+                if_type: 53,
+                is_up: true,
+                has_gateway: true,
+                metric: 0,
+            },
+            RawAdapterCandidate {
+                ip: Ipv4Addr::new(169, 254, 202, 153),
+                prefix_len: 16,
+                adapter: "WLAN".into(),
+                description: "Wi-Fi 6 AX201".into(),
+                if_type: 71,
+                is_up: false,
+                has_gateway: false,
+                metric: 25,
+            },
+            RawAdapterCandidate {
+                ip: Ipv4Addr::new(172, 25, 224, 1),
+                prefix_len: 20,
+                adapter: "vEthernet (WSL (Hyper-V firewall))".into(),
+                description: "Hyper-V Virtual Ethernet Adapter".into(),
+                if_type: 6,
+                is_up: true,
+                has_gateway: false,
+                metric: 5000,
+            },
+            RawAdapterCandidate {
+                ip: Ipv4Addr::new(10, 89, 2, 123),
+                prefix_len: 24,
+                adapter: "ZeroTier One [1fd15e43f19852c6]".into(),
+                description: "ZeroTier Virtual Port".into(),
+                if_type: 6,
+                is_up: true,
+                has_gateway: false,
+                metric: 35,
+            },
+            RawAdapterCandidate {
+                ip: Ipv4Addr::new(192, 168, 102, 12),
+                prefix_len: 23,
+                adapter: "以太网".into(),
+                description: "Intel(R) Ethernet Controller".into(),
+                if_type: 6,
+                is_up: true,
+                has_gateway: true,
+                metric: 35,
+            },
+        ];
+
+        let ranked = rank_candidates(raw);
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].ip, Ipv4Addr::new(192, 168, 102, 12));
+        assert_eq!(ranked[0].broadcast, Ipv4Addr::new(192, 168, 103, 255));
+        assert_eq!(ranked[0].kind, "lan");
+        assert_eq!(ranked[1].ip, Ipv4Addr::new(10, 89, 2, 123));
+        assert_eq!(ranked[1].kind, "vpn");
+    }
+
+    #[test]
+    fn test_resolve_peer_host_blocks_tun_fake_ip() {
+        assert_eq!(
+            resolve_peer_host("192.168.102.35", IpAddr::V4(Ipv4Addr::new(198, 18, 0, 1))),
+            Some("192.168.102.35".to_string())
+        );
+        assert_eq!(
+            resolve_peer_host("", IpAddr::V4(Ipv4Addr::new(198, 18, 0, 1))),
+            None
+        );
+        assert_eq!(
+            resolve_peer_host("192.168.102.12", IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))),
+            Some("127.0.0.1".to_string())
+        );
     }
 }

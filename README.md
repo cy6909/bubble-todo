@@ -57,7 +57,7 @@
 
 前往 [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest) 下载最新版本：
 
-1. **推荐：一键安装程序 `BubbleTodo-0.4.1-x64-setup.exe`**
+1. **推荐：一键安装程序 `BubbleTodo-0.4.2-x64-setup.exe`**
    - 无需管理员权限，默认安装至当前用户目录：`%LOCALAPPDATA%\BubbleTodo\`
    - 同时安装桌面端 `bubble-todo.exe` 与 MCP 服务端 `bubble-todo-mcp.exe`，并自动创建开始菜单与桌面快捷方式。
 2. **绿色免安装版**：直接下载 `bubble-todo.exe` 与 `bubble-todo-mcp.exe` 放在任意目录即可运行。
