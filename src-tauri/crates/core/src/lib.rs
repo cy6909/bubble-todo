@@ -393,4 +393,92 @@ mod tests {
         });
         assert!(invalid.is_err());
     }
+
+    #[test]
+    fn test_assignee_default_autocreate_and_lan_settings() {
+        let db = Database::open_in_memory().unwrap();
+        let now = Local::now();
+
+        // Default self assignee exists
+        let init_people = db.list_assignees().unwrap();
+        assert_eq!(init_people.len(), 1);
+        assert_eq!(init_people[0].name, DEFAULT_ASSIGNEE);
+        assert!(init_people[0].is_self);
+
+        // Task without explicit assignee defaults to "自己"
+        let t_self = db
+            .create_task(
+                CreateTaskInput {
+                    title: "写周报".into(),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        assert_eq!(t_self.task.assignee, DEFAULT_ASSIGNEE);
+
+        // Task with unknown assignee auto-creates a new assignee record
+        let t_peer = db
+            .create_task(
+                CreateTaskInput {
+                    title: "联调登录接口".into(),
+                    assignee: Some("&张三".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        assert_eq!(t_peer.task.assignee, "张三");
+
+        let people_after = db.list_assignees().unwrap();
+        assert_eq!(people_after.len(), 2);
+        assert!(people_after.iter().any(|a| a.name == "张三" && !a.is_self));
+
+        // Filter by assignee
+        let only_zs = db
+            .list_tasks(
+                &TaskFilter {
+                    assignee: Some("张三".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        assert_eq!(only_zs.len(), 1);
+        assert_eq!(only_zs[0].task.id, t_peer.task.id);
+
+        // LAN settings + per-peer display alias persistence (actual value stays untouched)
+        let mut settings = db.get_settings().unwrap();
+        assert!(!settings.lan.node_id.is_empty());
+        assert_eq!(settings.lan.pair_code.len(), 6);
+
+        let mut peer_aliases = std::collections::BTreeMap::new();
+        peer_aliases.insert("张三".to_string(), "后端张工".to_string());
+        settings.lan.peers.push(LanPeerTab {
+            id: "peer_1".into(),
+            name: "前端小李".into(),
+            host: "192.168.1.50".into(),
+            port: 17892,
+            pair_code: "123456".into(),
+            peer_node_id: "node-abc".into(),
+            peer_display_name: "小李".into(),
+            self_display_alias: "前端李工".into(),
+            assignee_display_mode: "both".into(),
+            assignee_aliases: peer_aliases,
+        });
+
+        let saved = db
+            .update_settings(UpdateSettingsInput {
+                lan: Some(settings.lan.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(saved.lan.peers.len(), 1);
+        assert_eq!(saved.lan.peers[0].name, "前端小李");
+        assert_eq!(saved.lan.peers[0].self_display_alias, "前端李工");
+        assert_eq!(
+            saved.lan.peers[0].assignee_aliases.get("张三").map(String::as_str),
+            Some("后端张工")
+        );
+    }
 }

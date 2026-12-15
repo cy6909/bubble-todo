@@ -8,8 +8,8 @@ use axum::{
     Json, Router,
 };
 use bubble_todo_core::{
-    CreatePoolInput, CreateTaskInput, Database, TaskFilter, UpdatePoolInput, UpdateSettingsInput,
-    UpdateTaskInput,
+    CreateAssigneeInput, CreatePoolInput, CreateTaskInput, Database, TaskFilter, UpdatePoolInput,
+    UpdateSettingsInput, UpdateTaskInput,
 };
 use chrono::Local;
 use serde::Deserialize;
@@ -17,10 +17,13 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter};
 use tower_http::cors::CorsLayer;
 
+use crate::lan::LanRuntime;
+
 #[derive(Clone)]
 struct HttpState {
     db: Arc<Database>,
     app: AppHandle,
+    lan: LanRuntime,
 }
 
 impl HttpState {
@@ -31,8 +34,13 @@ impl HttpState {
     }
 }
 
-pub async fn start_local_http_server(db: Arc<Database>, app: AppHandle, port: u16) {
-    let state = HttpState { db, app };
+pub async fn start_local_http_server(
+    db: Arc<Database>,
+    app: AppHandle,
+    lan: LanRuntime,
+    port: u16,
+) {
+    let state = HttpState { db, app, lan };
     let router = Router::new()
         .route("/api/health", get(health))
         .route("/api/window/wake", post(wake_window))
@@ -45,11 +53,21 @@ pub async fn start_local_http_server(db: Arc<Database>, app: AppHandle, port: u1
         .route("/api/tasks/:id/complete", post(complete_task))
         .route("/api/pools", get(list_pools).post(create_pool))
         .route("/api/pools/:id", patch(update_pool).delete(delete_pool))
+        .route("/api/assignees", get(list_assignees).post(create_assignee))
+        .route("/api/assignees/:id", axum::routing::delete(delete_assignee))
         .route("/api/settings", patch(update_settings))
         .route("/api/summary/daily", get(daily_summary))
         .route("/api/alerts/deadlines", get(deadline_alerts))
         .route("/api/snapshots", get(list_snapshots))
         .route("/api/snapshots/trigger", post(trigger_snapshot))
+        .route("/api/lan-client/status", get(lan_client_status))
+        .route("/api/lan-client/discover", get(lan_client_discover))
+        .route("/api/lan-client/probe", post(lan_client_probe))
+        .route("/api/lan-client/board", post(lan_client_board))
+        .route("/api/lan-client/tasks/create", post(lan_client_create_task))
+        .route("/api/lan-client/tasks/update", post(lan_client_update_task))
+        .route("/api/lan-client/tasks/complete", post(lan_client_complete_task))
+        .route("/api/lan-client/tasks/delete", post(lan_client_delete_task))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -203,6 +221,165 @@ async fn delete_pool(State(st): State<HttpState>, Path(id): Path<String>) -> imp
             (StatusCode::OK, Json(json!({ "deleted_id": id }))).into_response()
         }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+async fn list_assignees(State(st): State<HttpState>) -> impl IntoResponse {
+    match st.db.list_assignees() {
+        Ok(list) => (StatusCode::OK, Json(json!(list))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+async fn create_assignee(
+    State(st): State<HttpState>,
+    Json(input): Json<CreateAssigneeInput>,
+) -> impl IntoResponse {
+    match st.db.create_assignee(input) {
+        Ok(a) => {
+            st.notify_ui("http_create_assignee");
+            (StatusCode::CREATED, Json(json!(a))).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+async fn delete_assignee(State(st): State<HttpState>, Path(id): Path<String>) -> impl IntoResponse {
+    match st.db.delete_assignee(&id) {
+        Ok(()) => {
+            st.notify_ui("http_delete_assignee");
+            (StatusCode::OK, Json(json!({ "deleted_id": id }))).into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct PeerTarget {
+    host: String,
+    port: u16,
+    #[serde(default)]
+    pair_code: String,
+}
+
+#[derive(Deserialize)]
+struct PeerCreateTaskReq {
+    host: String,
+    port: u16,
+    #[serde(default)]
+    pair_code: String,
+    input: CreateTaskInput,
+}
+
+#[derive(Deserialize)]
+struct PeerUpdateTaskReq {
+    host: String,
+    port: u16,
+    #[serde(default)]
+    pair_code: String,
+    input: UpdateTaskInput,
+}
+
+#[derive(Deserialize)]
+struct PeerCompleteTaskReq {
+    host: String,
+    port: u16,
+    #[serde(default)]
+    pair_code: String,
+    task_id: String,
+    completed: bool,
+}
+
+#[derive(Deserialize)]
+struct PeerDeleteTaskReq {
+    host: String,
+    port: u16,
+    #[serde(default)]
+    pair_code: String,
+    task_id: String,
+}
+
+async fn lan_client_status(State(st): State<HttpState>) -> impl IntoResponse {
+    Json(st.lan.get_status())
+}
+
+async fn lan_client_discover(State(st): State<HttpState>) -> impl IntoResponse {
+    Json(st.lan.list_and_probe_peers())
+}
+
+async fn lan_client_probe(
+    State(st): State<HttpState>,
+    Json(req): Json<PeerTarget>,
+) -> impl IntoResponse {
+    match st.lan.probe_peer(&req.host, req.port).await {
+        Ok(info) => (StatusCode::OK, Json(json!(info))).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn lan_client_board(
+    State(st): State<HttpState>,
+    Json(req): Json<PeerTarget>,
+) -> impl IntoResponse {
+    match st.lan.fetch_peer_board(&req.host, req.port, &req.pair_code).await {
+        Ok(b) => (StatusCode::OK, Json(json!(b))).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn lan_client_create_task(
+    State(st): State<HttpState>,
+    Json(req): Json<PeerCreateTaskReq>,
+) -> impl IntoResponse {
+    match st
+        .lan
+        .create_peer_task(&req.host, req.port, &req.pair_code, &req.input)
+        .await
+    {
+        Ok(t) => (StatusCode::CREATED, Json(json!(t))).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn lan_client_update_task(
+    State(st): State<HttpState>,
+    Json(req): Json<PeerUpdateTaskReq>,
+) -> impl IntoResponse {
+    match st
+        .lan
+        .update_peer_task(&req.host, req.port, &req.pair_code, &req.input)
+        .await
+    {
+        Ok(t) => (StatusCode::OK, Json(json!(t))).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn lan_client_complete_task(
+    State(st): State<HttpState>,
+    Json(req): Json<PeerCompleteTaskReq>,
+) -> impl IntoResponse {
+    match st
+        .lan
+        .complete_peer_task(&req.host, req.port, &req.pair_code, &req.task_id, req.completed)
+        .await
+    {
+        Ok(t) => (StatusCode::OK, Json(json!(t))).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn lan_client_delete_task(
+    State(st): State<HttpState>,
+    Json(req): Json<PeerDeleteTaskReq>,
+) -> impl IntoResponse {
+    match st
+        .lan
+        .delete_peer_task(&req.host, req.port, &req.pair_code, &req.task_id)
+        .await
+    {
+        Ok(()) => (StatusCode::OK, Json(json!({ "deleted_id": req.task_id }))).into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": e }))).into_response(),
     }
 }
 

@@ -1,11 +1,17 @@
 import type {
   AppSettings,
+  Assignee,
   BoardState,
+  CreateAssigneeInput,
   CreatePoolInput,
   CreateTaskInput,
   DailySnapshot,
   DailySummaryContext,
   DeadlineAlertsResult,
+  DiscoveredPeer,
+  LanPeerHandshake,
+  LanStatusInfo,
+  PeerBoardResponse,
   Pool,
   RuntimeInfo,
   SnapshotTriggerResult,
@@ -119,6 +125,201 @@ export const api = {
       method: 'DELETE',
     });
     if (!resp.ok) throw new Error(await resp.text());
+  },
+
+  async listAssignees(): Promise<Assignee[]> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<Assignee[]>('list_assignees');
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/assignees`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.json();
+  },
+
+  async createAssignee(input: CreateAssigneeInput): Promise<Assignee> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<Assignee>('create_assignee', { input });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/assignees`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    return resp.json();
+  },
+
+  async deleteAssignee(assigneeId: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('delete_assignee', { assigneeId });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/assignees/${encodeURIComponent(assigneeId)}`, {
+      method: 'DELETE',
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+  },
+
+  async getLanStatus(): Promise<LanStatusInfo> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<LanStatusInfo>('get_lan_status');
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/status`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.json();
+  },
+
+  async discoverLanPeers(): Promise<DiscoveredPeer[]> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<DiscoveredPeer[]>('discover_lan_peers');
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/discover`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.json();
+  },
+
+  async probeLanPeer(host: string, port: number): Promise<LanPeerHandshake> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<LanPeerHandshake>('probe_lan_peer', { host, port });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/probe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      throw new Error(err.error || `HTTP ${resp.status}`);
+    }
+    return resp.json();
+  },
+
+  async fetchLanPeerBoard(
+    host: string,
+    port: number,
+    pairCode: string
+  ): Promise<PeerBoardResponse> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<PeerBoardResponse>('fetch_lan_peer_board', {
+        host,
+        port,
+        pairCode,
+      });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/board`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port, pair_code: pairCode }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      throw new Error(err.error || `HTTP ${resp.status}`);
+    }
+    return resp.json();
+  },
+
+  async createLanPeerTask(
+    host: string,
+    port: number,
+    pairCode: string,
+    input: CreateTaskInput
+  ): Promise<TaskWithScore> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<TaskWithScore>('create_lan_peer_task', {
+        host,
+        port,
+        pairCode,
+        input,
+      });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/tasks/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port, pair_code: pairCode, input }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      throw new Error(err.error || `HTTP ${resp.status}`);
+    }
+    return resp.json();
+  },
+
+  async updateLanPeerTask(
+    host: string,
+    port: number,
+    pairCode: string,
+    input: UpdateTaskInput
+  ): Promise<TaskWithScore> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<TaskWithScore>('update_lan_peer_task', {
+        host,
+        port,
+        pairCode,
+        input,
+      });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/tasks/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port, pair_code: pairCode, input }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      throw new Error(err.error || `HTTP ${resp.status}`);
+    }
+    return resp.json();
+  },
+
+  async completeLanPeerTask(
+    host: string,
+    port: number,
+    pairCode: string,
+    taskId: string,
+    completed: boolean
+  ): Promise<TaskWithScore> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<TaskWithScore>('complete_lan_peer_task', {
+        host,
+        port,
+        pairCode,
+        taskId,
+        completed,
+      });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/tasks/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port, pair_code: pairCode, task_id: taskId, completed }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      throw new Error(err.error || `HTTP ${resp.status}`);
+    }
+    return resp.json();
+  },
+
+  async deleteLanPeerTask(
+    host: string,
+    port: number,
+    pairCode: string,
+    taskId: string
+  ): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('delete_lan_peer_task', {
+        host,
+        port,
+        pairCode,
+        taskId,
+      });
+    }
+    const resp = await fetch(`${LOCAL_API_BASE}/api/lan-client/tasks/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port, pair_code: pairCode, task_id: taskId }),
+    });
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({ error: `HTTP ${resp.status}` }));
+      throw new Error(err.error || `HTTP ${resp.status}`);
+    }
   },
 
   async updateSettings(input: Partial<AppSettings>): Promise<AppSettings> {

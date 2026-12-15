@@ -153,11 +153,86 @@ impl Database {
                 value_json TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS assignees (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                color TEXT NOT NULL DEFAULT '#6CA6DF',
+                is_self INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
             CREATE INDEX IF NOT EXISTS idx_tasks_pool ON tasks(pool_id);
             CREATE INDEX IF NOT EXISTS idx_tasks_deadline ON tasks(deadline_at);
             "#,
         )?;
+
+        // Idempotent schema migration: add `assignee` column to existing databases without data loss
+        let has_assignee_col: bool = {
+            let mut stmt = conn.prepare("PRAGMA table_info(tasks)")?;
+            let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            let mut found = false;
+            for c in cols {
+                if c?.eq_ignore_ascii_case("assignee") {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if !has_assignee_col {
+            conn.execute(
+                "ALTER TABLE tasks ADD COLUMN assignee TEXT NOT NULL DEFAULT '自己'",
+                [],
+            )?;
+        }
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee)",
+            [],
+        )?;
+
+        // Ensure default self assignee record always exists
+        let now_seed = Local::now().to_rfc3339();
+        conn.execute(
+            "INSERT OR IGNORE INTO assignees (id, name, color, is_self, created_at)
+             VALUES ('self', ?1, '#E88B73', 1, ?2)",
+            params![DEFAULT_ASSIGNEE, &now_seed],
+        )?;
+
+        // Ensure persistent LAN identity (node_id + initial 6-digit pair_code) is initialized once
+        let has_lan: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM app_settings WHERE key = 'lan'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if has_lan.is_none() {
+            let uid = Uuid::new_v4();
+            let raw_bytes = uid.as_bytes();
+            let num = u32::from_le_bytes([raw_bytes[0], raw_bytes[1], raw_bytes[2], raw_bytes[3]])
+                % 1_000_000;
+            let default_name = std::env::var("USERNAME")
+                .or_else(|_| std::env::var("USER"))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "我".to_string());
+            let initial_lan = LanSettings {
+                enabled: true,
+                node_id: uid.to_string(),
+                display_name: default_name,
+                lan_port: 17892,
+                discovery_port: 17893,
+                pair_code: format!("{:06}", num),
+                allow_write: false,
+                peers: Vec::new(),
+            };
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('lan', ?1)",
+                params![serde_json::to_string(&initial_lan)?],
+            )?;
+        }
 
         // Seed default pools once on first initialization
         let initialized: Option<String> = conn
@@ -385,11 +460,134 @@ impl Database {
         Ok(())
     }
 
+    // ==================== ASSIGNEES ====================
+
+    pub(crate) fn list_assignees_conn(conn: &Connection) -> CoreResult<Vec<Assignee>> {
+        let mut stmt = conn.prepare(
+            "SELECT id, name, color, is_self, created_at
+             FROM assignees
+             ORDER BY is_self DESC, created_at ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let is_self_int: i64 = row.get(3)?;
+            Ok(Assignee {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                color: row.get(2)?,
+                is_self: is_self_int != 0,
+                created_at: row.get(4)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for r in rows {
+            list.push(r?);
+        }
+        Ok(list)
+    }
+
+    pub fn list_assignees(&self) -> CoreResult<Vec<Assignee>> {
+        let conn = self.conn.lock().map_err(|_| CoreError::LockPoisoned)?;
+        Self::list_assignees_conn(&conn)
+    }
+
+    /// Resolve a requested assignee name: defaults to "自己", matches existing case-insensitively,
+    /// or automatically creates a new assignee record when not yet present.
+    pub(crate) fn ensure_assignee_conn(conn: &Connection, raw: Option<&str>) -> CoreResult<String> {
+        let cleaned = raw
+            .map(|s| s.trim().trim_start_matches('&').trim())
+            .unwrap_or("");
+        if cleaned.is_empty() || cleaned == DEFAULT_ASSIGNEE || cleaned.eq_ignore_ascii_case("self") || cleaned == "我" {
+            return Ok(DEFAULT_ASSIGNEE.to_string());
+        }
+
+        let existing = Self::list_assignees_conn(conn)?;
+        if let Some(found) = existing
+            .iter()
+            .find(|a| a.name.to_lowercase() == cleaned.to_lowercase())
+        {
+            return Ok(found.name.clone());
+        }
+
+        let palette = [
+            "#6CA6DF", "#67B894", "#9B8EC7", "#E39D45", "#D67FA8", "#5FB3B3", "#E88B73", "#8BA4C7",
+        ];
+        let color = palette[existing.len() % palette.len()].to_string();
+        let id = format!("person_{}", &Uuid::new_v4().to_string()[..8]);
+        let created_at = Local::now().to_rfc3339();
+        conn.execute(
+            "INSERT OR IGNORE INTO assignees (id, name, color, is_self, created_at)
+             VALUES (?1, ?2, ?3, 0, ?4)",
+            params![&id, cleaned, &color, &created_at],
+        )?;
+        Ok(cleaned.to_string())
+    }
+
+    pub fn create_assignee(&self, input: CreateAssigneeInput) -> CoreResult<Assignee> {
+        let cleaned = input.name.trim().trim_start_matches('&').trim().to_string();
+        if cleaned.is_empty() {
+            return Err(CoreError::Validation("Assignee name cannot be empty".into()));
+        }
+        let conn = self.conn.lock().map_err(|_| CoreError::LockPoisoned)?;
+        let existing = Self::list_assignees_conn(&conn)?;
+        if let Some(found) = existing
+            .iter()
+            .find(|a| a.name.to_lowercase() == cleaned.to_lowercase())
+        {
+            return Ok(found.clone());
+        }
+        let palette = [
+            "#6CA6DF", "#67B894", "#9B8EC7", "#E39D45", "#D67FA8", "#5FB3B3", "#E88B73", "#8BA4C7",
+        ];
+        let color = input
+            .color
+            .filter(|c| !c.trim().is_empty())
+            .unwrap_or_else(|| palette[existing.len() % palette.len()].to_string());
+        let id = format!("person_{}", &Uuid::new_v4().to_string()[..8]);
+        let created_at = Local::now().to_rfc3339();
+        conn.execute(
+            "INSERT INTO assignees (id, name, color, is_self, created_at)
+             VALUES (?1, ?2, ?3, 0, ?4)",
+            params![&id, &cleaned, &color, &created_at],
+        )?;
+        Ok(Assignee {
+            id,
+            name: cleaned,
+            color,
+            is_self: false,
+            created_at,
+        })
+    }
+
+    pub fn delete_assignee(&self, assignee_id: &str) -> CoreResult<()> {
+        let conn = self.conn.lock().map_err(|_| CoreError::LockPoisoned)?;
+        let existing = Self::list_assignees_conn(&conn)?
+            .into_iter()
+            .find(|a| a.id == assignee_id)
+            .ok_or_else(|| CoreError::NotFound(format!("Assignee '{}'", assignee_id)))?;
+        if existing.is_self {
+            return Err(CoreError::Validation(
+                "Cannot delete default self assignee".into(),
+            ));
+        }
+        conn.execute(
+            "UPDATE tasks SET assignee = ?1 WHERE assignee = ?2",
+            params![DEFAULT_ASSIGNEE, &existing.name],
+        )?;
+        conn.execute("DELETE FROM assignees WHERE id = ?1", params![assignee_id])?;
+        Ok(())
+    }
+
     // ==================== TASKS ====================
 
     fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         let tags_str: String = row.get(6)?;
         let manual_int: i64 = row.get(8)?;
+        let raw_assignee: String = row.get::<_, Option<String>>(14)?.unwrap_or_default();
+        let assignee = if raw_assignee.trim().is_empty() {
+            DEFAULT_ASSIGNEE.to_string()
+        } else {
+            raw_assignee
+        };
         Ok(Task {
             id: row.get(0)?,
             title: row.get(1)?,
@@ -398,6 +596,7 @@ impl Database {
             priority: row.get(4)?,
             urgency: row.get(5)?,
             tags: serde_json::from_str(&tags_str).unwrap_or_default(),
+            assignee,
             pool_id: row.get(7)?,
             manual_pool: manual_int != 0,
             deadline_at: row.get(9)?,
@@ -411,7 +610,7 @@ impl Database {
     pub(crate) fn list_raw_tasks_conn(conn: &Connection) -> CoreResult<Vec<Task>> {
         let mut stmt = conn.prepare(
             "SELECT id, title, description, status, priority, urgency, tags_json, pool_id,
-                    manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at
+                    manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at, assignee
              FROM tasks",
         )?;
         let rows = stmt.query_map([], Self::row_to_task)?;
@@ -460,6 +659,12 @@ impl Database {
                         return false;
                     }
                 }
+                if let Some(ref owner) = filter.assignee {
+                    let needle = owner.trim().trim_start_matches('&').to_lowercase();
+                    if !needle.is_empty() && ts.task.assignee.to_lowercase() != needle {
+                        return false;
+                    }
+                }
                 if filter.overdue_only == Some(true) && !ts.is_overdue {
                     return false;
                 }
@@ -468,6 +673,7 @@ impl Database {
                     if !q_lc.is_empty() {
                         let hit = ts.task.title.to_lowercase().contains(&q_lc)
                             || ts.task.description.to_lowercase().contains(&q_lc)
+                            || ts.task.assignee.to_lowercase().contains(&q_lc)
                             || ts.task.tags.iter().any(|t| t.to_lowercase().contains(&q_lc));
                         if !hit {
                             return false;
@@ -490,7 +696,7 @@ impl Database {
     fn get_task_conn(conn: &Connection, id: &str) -> CoreResult<Task> {
         conn.query_row(
             "SELECT id, title, description, status, priority, urgency, tags_json, pool_id,
-                    manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at
+                    manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at, assignee
              FROM tasks WHERE id = ?1",
             params![id],
             Self::row_to_task,
@@ -600,13 +806,14 @@ impl Database {
                     .or(Some(trimmed))
             }
         });
+        let assignee = Self::ensure_assignee_conn(&conn, input.assignee.as_deref())?;
         let remind_before_minutes = input.remind_before_minutes.unwrap_or(30).max(0);
         let now_str = now.to_rfc3339();
 
         conn.execute(
             "INSERT INTO tasks (id, title, description, status, priority, urgency, tags_json, pool_id,
-                                manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 'todo', ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12)",
+                                manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at, assignee)
+             VALUES (?1, ?2, ?3, 'todo', ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL, ?11, ?12, ?13)",
             params![
                 &id,
                 &title,
@@ -619,7 +826,8 @@ impl Database {
                 &deadline_at,
                 remind_before_minutes,
                 &now_str,
-                &now_str
+                &now_str,
+                &assignee
             ],
         )?;
 
@@ -631,6 +839,7 @@ impl Database {
             priority,
             urgency,
             tags,
+            assignee,
             pool_id,
             manual_pool,
             deadline_at,
@@ -729,6 +938,11 @@ impl Database {
             )?;
         }
 
+        let assignee = match input.assignee {
+            Some(ref a) => Self::ensure_assignee_conn(&conn, Some(a.as_str()))?,
+            None => existing.assignee.clone(),
+        };
+
         let remind_before_minutes = input
             .remind_before_minutes
             .unwrap_or(existing.remind_before_minutes)
@@ -745,8 +959,8 @@ impl Database {
             "UPDATE tasks
              SET title = ?1, description = ?2, status = ?3, priority = ?4, urgency = ?5,
                  tags_json = ?6, pool_id = ?7, manual_pool = ?8, deadline_at = ?9,
-                 remind_before_minutes = ?10, completed_at = ?11, updated_at = ?12
-             WHERE id = ?13",
+                 remind_before_minutes = ?10, completed_at = ?11, updated_at = ?12, assignee = ?13
+             WHERE id = ?14",
             params![
                 &title,
                 &description,
@@ -760,6 +974,7 @@ impl Database {
                 remind_before_minutes,
                 &completed_at,
                 &now_str,
+                &assignee,
                 &existing.id
             ],
         )?;
@@ -772,6 +987,7 @@ impl Database {
             priority,
             urgency,
             tags,
+            assignee,
             pool_id,
             manual_pool,
             deadline_at,
@@ -909,6 +1125,37 @@ impl Database {
                         settings.auto_start = v;
                     }
                 }
+                "assignee_display_mode" => {
+                    if let Ok(v) = serde_json::from_str::<String>(&val) {
+                        if v == "alias" || v == "both" || v == "original" {
+                            settings.assignee_display_mode = v;
+                        }
+                    }
+                }
+                "assignee_aliases" => {
+                    if let Ok(v) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&val) {
+                        settings.assignee_aliases = v;
+                    }
+                }
+                "lan" => {
+                    if let Ok(mut v) = serde_json::from_str::<LanSettings>(&val) {
+                        if v.lan_port < 1024 {
+                            v.lan_port = 17892;
+                        }
+                        if v.discovery_port < 1024 {
+                            v.discovery_port = 17893;
+                        }
+                        for p in &mut v.peers {
+                            if p.assignee_display_mode != "alias"
+                                && p.assignee_display_mode != "both"
+                                && p.assignee_display_mode != "original"
+                            {
+                                p.assignee_display_mode = "alias".to_string();
+                            }
+                        }
+                        settings.lan = v;
+                    }
+                }
                 "window_bounds" => {
                     if let Ok(v) = serde_json::from_str::<WindowBounds>(&val) {
                         settings.window_bounds = Some(v);
@@ -1012,6 +1259,55 @@ impl Database {
         if let Some(v) = input.auto_start {
             upsert("auto_start", serde_json::to_string(&v)?)?;
         }
+        if let Some(ref mode) = input.assignee_display_mode {
+            let norm = match mode.trim() {
+                "alias" | "both" | "original" => mode.trim(),
+                _ => "alias",
+            };
+            upsert("assignee_display_mode", serde_json::to_string(norm)?)?;
+        }
+        if let Some(ref aliases) = input.assignee_aliases {
+            upsert("assignee_aliases", serde_json::to_string(aliases)?)?;
+        }
+        if let Some(mut lan) = input.lan {
+            let cur = Self::get_settings_conn(&conn)?.lan;
+            if lan.node_id.trim().is_empty() {
+                lan.node_id = if cur.node_id.is_empty() {
+                    Uuid::new_v4().to_string()
+                } else {
+                    cur.node_id
+                };
+            }
+            if lan.display_name.trim().is_empty() {
+                lan.display_name = "我".to_string();
+            } else {
+                lan.display_name = lan.display_name.trim().to_string();
+            }
+            if lan.lan_port < 1024 {
+                lan.lan_port = 17892;
+            }
+            if lan.discovery_port < 1024 {
+                lan.discovery_port = 17893;
+            }
+            lan.pair_code = lan.pair_code.trim().to_string();
+            for p in &mut lan.peers {
+                if p.id.trim().is_empty() {
+                    p.id = format!("peer_{}", &Uuid::new_v4().to_string()[..8]);
+                }
+                p.name = p.name.trim().to_string();
+                p.host = p.host.trim().to_string();
+                if p.port < 1024 {
+                    p.port = 17892;
+                }
+                if p.assignee_display_mode != "alias"
+                    && p.assignee_display_mode != "both"
+                    && p.assignee_display_mode != "original"
+                {
+                    p.assignee_display_mode = "alias".to_string();
+                }
+            }
+            upsert("lan", serde_json::to_string(&lan)?)?;
+        }
         if let Some(ref wb) = input.window_bounds {
             upsert("window_bounds", serde_json::to_string(wb)?)?;
         }
@@ -1040,10 +1336,12 @@ impl Database {
     pub fn get_board_state(&self, now: DateTime<Local>) -> CoreResult<BoardState> {
         let pools = self.list_pools()?;
         let tasks = self.list_tasks(&TaskFilter::default(), now)?;
+        let assignees = self.list_assignees()?;
         let settings = self.get_settings()?;
         Ok(BoardState {
             pools,
             tasks,
+            assignees,
             settings,
         })
     }

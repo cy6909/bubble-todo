@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 import type {
+  Assignee,
   Pool,
   PulseEffectStyle,
   TaskWithScore,
@@ -8,11 +9,15 @@ import type {
   VisibilityMode,
 } from '../types';
 import type { ActivePulse } from '../hooks/useCountdownPulse';
+import type { AssigneeDisplayContext } from '../lib/assignee';
 import { TaskCard } from './TaskCard';
 
 interface SwimlaneProps {
   pool: Pool;
   pools: Pool[];
+  assignees: Assignee[];
+  assigneeContext: AssigneeDisplayContext;
+  readOnly?: boolean;
   tasks: TaskWithScore[];
   minColumnWidth: number;
   ambientCardWidth: number;
@@ -40,6 +45,9 @@ interface SwimlaneProps {
 export const Swimlane: React.FC<SwimlaneProps> = ({
   pool,
   pools,
+  assignees,
+  assigneeContext,
+  readOnly = false,
   tasks,
   minColumnWidth,
   ambientCardWidth,
@@ -120,12 +128,14 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
   return (
     <section
       onDragOver={(e) => {
+        if (readOnly) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         if (!isDragOver) setIsDragOver(true);
       }}
       onDragLeave={() => setIsDragOver(false)}
       onDrop={(e) => {
+        if (readOnly) return;
         e.preventDefault();
         setIsDragOver(false);
         const droppedId = e.dataTransfer.getData('text/plain') || draggingTaskId;
@@ -217,6 +227,9 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
               key={task.id}
               task={task}
               pools={pools}
+              assignees={assignees}
+              assigneeContext={assigneeContext}
+              readOnly={readOnly}
               poolColor={pool.color}
               baseAlpha={baseAlpha}
               deepHideOpacity={deepHideOpacity}

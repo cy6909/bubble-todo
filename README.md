@@ -27,9 +27,13 @@
     - **P1 / 中高优**：居中上部，不透明度 `88%～94%`；
     - **P2 / P3 普通**：居中下部，不透明度 `70%～84%`；
     - **已完成（Done）**：删除线并自动沉底，不透明度 `32%`（悬停恢复 `92%` 便于查看或撤销）。
-- **横向多栏自动分池 + `#` / `!` / `@` 键盘候选 + 自动新建分类**
+- **横向多栏自动分池 + `#` / `!` / `@` / `&` 键盘候选 + 自动新建分类与负责人**
   - 预设 `工作`、`研发排障`、`个人`、`Inbox` 四栏，支持自定义标签/关键词自动路由规则、跨栏拖拽锁定（`manual_pool = 1`）以及点击卡片栏内原地纵向展开编辑 Markdown 备注。
-  - 快录栏输入 `#`、`!`、`@` 自动弹出候选菜单（`↑`/`↓` 选择，`Enter`/`Tab` 确认）；输入全新的 `#分类名` 时提交自动新建独立分类栏，不会强行归入旧栏。
+  - 快录栏输入 `#`、`!`、`@`、`&` 自动弹出候选菜单（`↑`/`↓` 选择，`Enter`/`Tab` 确认）：输入全新的 `#分类名` 提交时自动新建独立分类栏；输入 `&负责人`（也支持 `owner:负责人` / `负责人:负责人`）指定任务负责人，不填则默认为 **「自己」**，输入不存在的姓名提交时自动新增负责人，并在有多个负责人时于泳道顶部出现一键 **负责人快速筛选条**。
+- **局域网同事匹配、可重命名多标签页 & 仅展示态负责人别名**
+  - 内置独立局域网协作服务（默认 TCP `17892` + UDP 局域网广播发现 `17893`，与本机 MCP 环回端口隔离），支持 6 位配对码校验与 **「仅查看 / 允许协作写入」** 双向权限控制；同网段自动发现同事设备，亦支持手动输入 `IP:端口 + 配对码` 直连。
+  - 连接后的同事看板以 **顶部标签页** 呈现在「我的待办」旁，支持单击切换、双击/图标随时自由重命名、在线状态指示与静默态实时同步，方便把跨同事交互任务集中管起来。
+  - **视角色自适应 + 仅展示态别名（实际数据零篡改）**：查看同事标签页时，同事库中存储的 `"自己"` 默认自动按该同事的昵称显示（避免与本人混淆），并支持全局或按同事标签页自定义任意负责人的展示别名及 3 种展示模式（**仅显示别名 / 别名（原名） / 仅显示原名**），悬停胶囊随时查看实际存储原值，绝不改动远端或本地实际存储的 `assignee` 字段。
 - **增强版 `due:` / `due-` 双模式精准设时**
   - 行内快录支持 `due:18:00`、`due 18:30`、`due:1830`、`due:18:30:00`（纯时间自动绑定今日，过点可一键顺延至明天）以及 `due:+30m`、`due:+2h`、`due:明天10:00`。
   - 键入 `due-` 即刻弹出悬浮日历与精确到秒（`HH:MM:SS`）的时间选择器。
@@ -49,7 +53,7 @@
 
 前往 [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest) 下载最新版本：
 
-1. **推荐：一键安装程序 `BubbleTodo-0.2.0-x64-setup.exe`**
+1. **推荐：一键安装程序 `BubbleTodo-0.3.0-x64-setup.exe`**
    - 无需管理员权限，默认安装至当前用户目录：`%LOCALAPPDATA%\BubbleTodo\`
    - 同时安装桌面端 `bubble-todo.exe` 与 MCP 服务端 `bubble-todo-mcp.exe`，并自动创建开始菜单与桌面快捷方式。
 2. **绿色免安装版**：直接下载 `bubble-todo.exe` 与 `bubble-todo-mcp.exe` 放在任意目录即可运行。
@@ -69,6 +73,7 @@
 | `#工作` / `#学习` | 分类 / 标签 | 输入 `#` 弹出已有分类候选（`↑/↓` 选，`Enter` 确认）；输入新分类名提交时自动新建独立栏 |
 | `!P0` ～ `!P3` | 优先级 | 输入 `!` 弹出候选，`P0` 最高，`P3` 最低（默认 `P2`） |
 | `@高` / `@中` / `@低` | 紧急度 | 同样支持 `@high` / `@medium` / `@low`，输入 `@` 弹出候选 |
+| `&张三` / `owner:张三` | 负责人 | 默认 `"自己"`；输入 `&` 弹出已有负责人候选，输入新姓名提交时自动新增（独立 `&` 前后带空格如 `A & B` 不会误触发） |
 | `due:18:00` / `due 1830` | 今日截止时间 | 纯时间默认绑定今天；若已超过当前时间，预览胶囊支持一键顺延至明天 |
 | `due:+30m` / `due:+2h` | 相对截止时间 | 支持分钟 `m`、小时 `h`、天 `d` 及 `due:明天10:00` |
 | `due-` | 交互式日历选时 | 键入 `due-` 弹出年月日 + `HH:MM:SS` 精准时间选择器 |
@@ -76,10 +81,17 @@
 **组合示例**：
 
 ```text
-评审 Q2 产品迭代方案 #工作 !P0 @高 due:18:30
-排查接口超时日志 #研发排障 !P0 @高 due:+45m
+评审 Q2 产品迭代方案 #工作 !P0 @高 &张三 due:18:30
+排查接口超时日志 #研发排障 !P0 @高 &李四 due:+45m
 整理本月阅读清单 #学习 !P2 due-
 ```
+
+### 1.5 局域网同事匹配与仅展示态负责人别名
+
+1. **开启共享并配对**：点击顶部标签栏右侧的 **「+ 局域网匹配同事」** 打开协作抽屉，在 **「局域网匹配」** 中开启「允许同局域网发现并连接我的待办」，可自定义本机对外展示名称、复制 6 位配对码并决定是否开启「允许对方协作新增/修改/完成任务」（默认只读更安全）。
+2. **自动发现或手动连接**：点击 **「扫描局域网」** 自动列出同网段已开启共享的同事设备，填入对方 6 位配对码即可添加；若跨子网或公司交换机屏蔽广播，可直接在下方手动输入 `IP:端口` 与配对码直连。
+3. **标签页管理与重命名**：连接成功后，顶部自动出现该同事的标签页，单击切换即可查看其多栏待办框；双击标签名或点击重命名图标可按个人习惯随时改名。
+4. **自定义负责人展示别名（不改变实际值）**：点击同事标签上的 `👤` 图标或打开 **「同事标签与别名」**，可单独设定该同事的 `"自己"` 在你电脑上显示成什么名字（例如显示为「张三（前端）」），也可为其他负责人配置局部或全局展示别名，并切换「仅显示别名 / 别名（原名） / 仅显示原名」。无论怎么改显示名称，数据库与对方看板里实际存储的 `assignee` 值均保持原样不变。
 
 ### 2. 三态隐藏与交互技巧
 
@@ -225,7 +237,9 @@ claude mcp add bubble-todo -- "C:\Users\<YourUsername>\AppData\Local\BubbleTodo\
 | `--http [host:port]` | （不传则走 `stdio`） | 启用 Streamable HTTP 模式，省略地址默认 `127.0.0.1:17891` |
 | `--db <path>` / `BUBBLE_TODO_DB_PATH` | `%LOCALAPPDATA%\bubble-todo\bubble-todo.db` | 自定义 SQLite 数据库路径（桌面端与 MCP 均可识别） |
 | `--api-url <url>` / `BUBBLE_TODO_API_URL` | `http://127.0.0.1:17890` | MCP 连接桌面端实时同步接口的地址 |
-| `BUBBLE_TODO_API_PORT` | `17890` | 桌面端监听的本地同步 API 端口 |
+| `BUBBLE_TODO_API_PORT` | `17890` | 桌面端监听的本地同步 API 端口（仅绑定 `127.0.0.1`） |
+| `BUBBLE_TODO_LAN_PORT` | `17892` | 局域网同事协作 HTTP 服务端口（仅在开启局域网共享时放行配对请求） |
+| `BUBBLE_TODO_DISCOVERY_PORT` | `17893` | 局域网 UDP 广播自动发现端口 |
 
 ---
 
@@ -233,9 +247,9 @@ claude mcp add bubble-todo -- "C:\Users\<YourUsername>\AppData\Local\BubbleTodo\
 
 | Tool 名称 | 功能描述 | 常用参数 |
 | --- | --- | --- |
-| `list_tasks` | 查询待办列表（按 Bubble Score 冒泡权重降序，已完成沉底） | `status` (`todo`/`done`/`all`), `pool_id`, `tag`, `priority`, `urgency`, `overdue_only`, `query` |
-| `create_task` | 创建新待办并自动分池，桌面运行中实时冒泡上屏 | `title` (必填), `description`, `priority`, `urgency`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (ISO-8601), `remind_before_minutes` |
-| `update_task` | 局部修改标题、Markdown 备注、优先级、截止时间或分池 | `id` (必填), `title`, `description`, `status`, `priority`, `urgency`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (`null` 可清除) |
+| `list_tasks` | 查询待办列表（按 Bubble Score 冒泡权重降序，已完成沉底） | `status` (`todo`/`done`/`all`), `pool_id`, `tag`, `priority`, `urgency`, `assignee`, `overdue_only`, `query` |
+| `create_task` | 创建新待办并自动分池与自动建负责人，桌面运行中实时冒泡上屏 | `title` (必填), `description`, `priority`, `urgency`, `assignee` (默认 `"自己"`), `tags`, `pool_id`, `manual_pool`, `deadline_at` (ISO-8601), `remind_before_minutes` |
+| `update_task` | 局部修改标题、Markdown 备注、负责人、优先级、截止时间或分池 | `id` (必填), `title`, `description`, `status`, `priority`, `urgency`, `assignee`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (`null` 可清除) |
 | `complete_task` | 标记待办完成（变淡沉底）或撤销完成（重新冒泡） | `id` (必填), `completed` (`true`/`false`) |
 | `get_daily_summary_context` | 获取当日完整复盘上下文（今日完成、新增、到期、逾期、高优停滞与各池统计） | 无 |
 | `get_deadline_alerts` | 按紧迫度获取未来 N 小时临期与已逾期告警清单 | `within_hours` (默认 `24`) |
@@ -282,14 +296,15 @@ bubble-todo/
 ├── src/                            # React 18 + TS + Tailwind + Framer Motion 前端
 │   ├── styles/tokens.css           # 双主题 CSS Variables（pastel-bubble / warm-dusk）
 │   ├── styles/globals.css          # 卡片实底样式与纯 GPU orbit / breathe 倒计时微光动效
-│   ├── lib/dueParser.ts            # 行内语法（# / ! / @ / due: / due-）与候选触发器解析
+│   ├── lib/dueParser.ts            # 行内语法（# / ! / @ / & / due: / due-）与候选触发器解析
+│   ├── lib/assignee.ts             # 视角自适应与仅展示态负责人别名解析器（不改存储原值）
 │   ├── lib/bubble.ts               # Bubble Score 权重排序与分层不透明度映射
 │   ├── lib/reminderPulse.ts        # 全任务通用阶梯倒计时微光调度引擎
 │   ├── hooks/useIdleAmbient.ts     # 焦点感知 + 三态可见性状态机
 │   ├── hooks/useCountdownPulse.ts  # 倒计时微光脉冲与最后 5 分钟秒级计时 Hook
-│   └── components/                 # TopBar / QuickCapture / DueCalendarPopover / Swimlane / TaskCard / Drawers
+│   └── components/                 # TopBar / WorkspaceTabs / QuickCapture / Swimlane / TaskCard / LanPeersDrawer / Drawers
 └── src-tauri/                      # Rust Cargo Workspace
-    ├── src/                        # Tauri 2 桌面壳、单实例互斥锁、本地 HTTP 同步 API、统一调度器
+    ├── src/                        # Tauri 2 桌面壳、单实例互斥锁、系统托盘、本地 HTTP API、局域网发现与协作服务（lan.rs）
     └── crates/
         ├── core/                   # bubble-todo-core：SQLite (WAL)、自动分池、冒泡评分、原子快照与清理
         └── mcp/                    # bubble-todo-mcp：纯 Rust 独立 MCP Server（stdio / Streamable HTTP）

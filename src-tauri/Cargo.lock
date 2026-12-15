@@ -386,13 +386,15 @@ dependencies = [
 
 [[package]]
 name = "bubble-todo"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "bubble-todo-core",
  "chrono",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "socket2",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",
@@ -408,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "bubble-todo-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -420,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "bubble-todo-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "bubble-todo-core",

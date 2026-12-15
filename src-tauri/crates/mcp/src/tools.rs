@@ -99,6 +99,7 @@ impl ToolBackend {
                         "status": { "type": "string", "enum": ["todo", "done", "all"], "description": "过滤状态，默认返回全部" },
                         "pool_id": { "type": "string", "description": "按分类池 ID 过滤（如 work / dev / personal / inbox）" },
                         "tag": { "type": "string", "description": "按标签过滤（无需带 #）" },
+                        "assignee": { "type": "string", "description": "按负责人姓名过滤（默认「自己」，无需带 &）" },
                         "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
                         "urgency": { "type": "string", "enum": ["high", "medium", "low"] },
                         "overdue_only": { "type": "boolean", "description": "是否仅返回已逾期任务" },
@@ -118,6 +119,7 @@ impl ToolBackend {
                         "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"], "default": "P2" },
                         "urgency": { "type": "string", "enum": ["high", "medium", "low"], "default": "medium" },
                         "tags": { "type": "array", "items": { "type": "string" }, "description": "标签列表，用于自动分池" },
+                        "assignee": { "type": "string", "description": "负责人姓名（默认「自己」，不存在时自动新增）" },
                         "pool_id": { "type": "string", "description": "可选：指定分类池 ID 或名称" },
                         "manual_pool": { "type": "boolean", "description": "是否锁定手动分池，不再被自动规则覆盖" },
                         "deadline_at": { "type": "string", "description": "截止时间，ISO-8601 格式（精确到秒，如 2026-12-09T18:30:00+08:00 或 2026-12-09 18:30:00）" },
@@ -139,6 +141,7 @@ impl ToolBackend {
                         "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
                         "urgency": { "type": "string", "enum": ["high", "medium", "low"] },
                         "tags": { "type": "array", "items": { "type": "string" } },
+                        "assignee": { "type": "string", "description": "更新负责人姓名（不存在时自动新增）" },
                         "pool_id": { "type": "string" },
                         "manual_pool": { "type": "boolean" },
                         "deadline_at": { "type": ["string", "null"], "description": "新的截止时间；传 null 或空字符串可清除截止时间" },
@@ -225,7 +228,7 @@ impl ToolBackend {
         match name {
             "list_tasks" => {
                 let mut qs = Vec::new();
-                for k in ["status", "pool_id", "tag", "priority", "urgency", "query"] {
+                for k in ["status", "pool_id", "tag", "assignee", "priority", "urgency", "query"] {
                     if let Some(v) = args.get(k).and_then(|x| x.as_str()) {
                         qs.push(format!("{}={}", k, urlencoding_simple(v)));
                     }

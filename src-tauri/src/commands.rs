@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
 use bubble_todo_core::{
-    AppSettings, BoardState, CreatePoolInput, CreateTaskInput, DailySnapshot, DailySummaryContext,
-    Database, DeadlineAlertsResult, Pool, SnapshotTriggerResult, TaskFilter, TaskWithScore,
-    UpdatePoolInput, UpdateSettingsInput, UpdateTaskInput,
+    AppSettings, Assignee, BoardState, CreateAssigneeInput, CreatePoolInput, CreateTaskInput,
+    DailySnapshot, DailySummaryContext, Database, DeadlineAlertsResult, Pool, SnapshotTriggerResult,
+    TaskFilter, TaskWithScore, UpdatePoolInput, UpdateSettingsInput, UpdateTaskInput,
 };
 use chrono::{Duration, Local};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
+use crate::lan::{DiscoveredPeer, LanPeerHandshake, LanRuntime, LanStatusInfo, PeerBoardResponse};
 use crate::window_state::{apply_windows_low_memory, persist_window_bounds};
 
 pub struct AppState {
@@ -139,6 +140,111 @@ pub fn delete_pool(
     state.db.delete_pool(&pool_id).map_err(|e| e.to_string())?;
     emit_board_updated(&app, "pool_deleted");
     Ok(())
+}
+
+#[tauri::command]
+pub fn list_assignees(state: State<'_, AppState>) -> Result<Vec<Assignee>, String> {
+    state.db.list_assignees().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_assignee(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: CreateAssigneeInput,
+) -> Result<Assignee, String> {
+    let res = state.db.create_assignee(input).map_err(|e| e.to_string())?;
+    emit_board_updated(&app, "assignee_created");
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn delete_assignee(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    assignee_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .delete_assignee(&assignee_id)
+        .map_err(|e| e.to_string())?;
+    emit_board_updated(&app, "assignee_deleted");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_lan_status(lan: State<'_, LanRuntime>) -> Result<LanStatusInfo, String> {
+    Ok(lan.get_status())
+}
+
+#[tauri::command]
+pub fn discover_lan_peers(lan: State<'_, LanRuntime>) -> Result<Vec<DiscoveredPeer>, String> {
+    Ok(lan.list_and_probe_peers())
+}
+
+#[tauri::command]
+pub async fn probe_lan_peer(
+    lan: State<'_, LanRuntime>,
+    host: String,
+    port: u16,
+) -> Result<LanPeerHandshake, String> {
+    lan.probe_peer(&host, port).await
+}
+
+#[tauri::command]
+pub async fn fetch_lan_peer_board(
+    lan: State<'_, LanRuntime>,
+    host: String,
+    port: u16,
+    pair_code: String,
+) -> Result<PeerBoardResponse, String> {
+    lan.fetch_peer_board(&host, port, &pair_code).await
+}
+
+#[tauri::command]
+pub async fn create_lan_peer_task(
+    lan: State<'_, LanRuntime>,
+    host: String,
+    port: u16,
+    pair_code: String,
+    input: CreateTaskInput,
+) -> Result<TaskWithScore, String> {
+    lan.create_peer_task(&host, port, &pair_code, &input).await
+}
+
+#[tauri::command]
+pub async fn update_lan_peer_task(
+    lan: State<'_, LanRuntime>,
+    host: String,
+    port: u16,
+    pair_code: String,
+    input: UpdateTaskInput,
+) -> Result<TaskWithScore, String> {
+    lan.update_peer_task(&host, port, &pair_code, &input).await
+}
+
+#[tauri::command]
+pub async fn complete_lan_peer_task(
+    lan: State<'_, LanRuntime>,
+    host: String,
+    port: u16,
+    pair_code: String,
+    task_id: String,
+    completed: bool,
+) -> Result<TaskWithScore, String> {
+    lan.complete_peer_task(&host, port, &pair_code, &task_id, completed)
+        .await
+}
+
+#[tauri::command]
+pub async fn delete_lan_peer_task(
+    lan: State<'_, LanRuntime>,
+    host: String,
+    port: u16,
+    pair_code: String,
+    task_id: String,
+) -> Result<(), String> {
+    lan.delete_peer_task(&host, port, &pair_code, &task_id).await
 }
 
 #[tauri::command]

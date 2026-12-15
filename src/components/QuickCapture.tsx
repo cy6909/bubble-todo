@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, CornerDownLeft, Keyboard, PlusCircle, X } from 'lucide-react';
-import type { CreateTaskInput, Pool } from '../types';
+import { Calendar, CornerDownLeft, Eye, Keyboard, PlusCircle, User, X } from 'lucide-react';
+import type { Assignee, CreateTaskInput, Pool } from '../types';
 import {
   detectActiveTriggerToken,
   parseQuickInput,
@@ -11,8 +11,11 @@ import { DueCalendarPopover } from './DueCalendarPopover';
 interface QuickCaptureProps {
   inputRef: React.RefObject<HTMLInputElement>;
   pools: Pool[];
+  assignees: Assignee[];
   windowFocused: boolean;
   seededChar: string | null;
+  readOnly?: boolean;
+  targetLabel?: string;
   onConsumedSeededChar: () => void;
   onCreateTask: (input: CreateTaskInput) => Promise<void>;
   onInteractionLock: (locked: boolean) => void;
@@ -42,8 +45,11 @@ const URGENCY_OPTIONS: AutocompleteOption[] = [
 export const QuickCapture: React.FC<QuickCaptureProps> = ({
   inputRef,
   pools,
+  assignees,
   windowFocused,
   seededChar,
+  readOnly = false,
+  targetLabel,
   onConsumedSeededChar,
   onCreateTask,
   onInteractionLock,
@@ -116,6 +122,17 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
           (o.sublabel?.toLowerCase().includes(q) ?? false)
       );
     }
+    if (activeTrigger.kind === '&') {
+      return assignees
+        .filter((a) => !q || a.name.toLowerCase().includes(q))
+        .map((a) => ({
+          id: a.id,
+          label: `&${a.name}`,
+          sublabel: a.is_self ? '默认（自己）' : '已有负责人',
+          insertValue: `&${a.name}`,
+          color: a.color,
+        }));
+    }
     // `#` pool / category options — match strictly by pool name or id so brand-new categories like `#学习` are never hijacked
     return pools
       .filter((p) => {
@@ -129,9 +146,9 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
         insertValue: `#${p.name}`,
         color: p.color,
       }));
-  }, [activeTrigger, pools]);
+  }, [activeTrigger, assignees, pools]);
 
-  // Show a non-blocking "will create new category" hint when user types a brand-new `#category`
+  // Show a non-blocking "will create new category / assignee" hint when user types a brand-new `#category` or `&assignee`
   const newCategoryHint = useMemo(() => {
     if (!activeTrigger || activeTrigger.kind !== '#') return null;
     const q = activeTrigger.query.trim();
@@ -142,8 +159,22 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
     return exactExists ? null : q;
   }, [activeTrigger, pools]);
 
+  const newAssigneeHint = useMemo(() => {
+    if (!activeTrigger || activeTrigger.kind !== '&') return null;
+    const q = activeTrigger.query.trim();
+    if (!q || q === '自己' || q === '我') return null;
+    const exactExists = assignees.some((a) => a.name.toLowerCase() === q.toLowerCase());
+    return exactExists ? null : q;
+  }, [activeTrigger, assignees]);
+
+  const parsedAssigneeIsNew = useMemo(() => {
+    if (!parsed.assignee || parsed.assignee === '自己' || parsed.assignee === '我') return false;
+    return !assignees.some((a) => a.name.toLowerCase() === parsed.assignee!.toLowerCase());
+  }, [assignees, parsed.assignee]);
+
   const showAutocompleteMenu =
-    activeTrigger !== null && (autocompleteOptions.length > 0 || newCategoryHint !== null);
+    activeTrigger !== null &&
+    (autocompleteOptions.length > 0 || newCategoryHint !== null || newAssigneeHint !== null);
 
   useEffect(() => {
     setSelectedIdx(0);
@@ -248,7 +279,7 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
     const freshParsed = parseQuickInput(raw, new Date(), pickedDeadline?.iso ?? null);
     if (!freshParsed.cleanTitle) return;
 
-    const sig = `${freshParsed.cleanTitle}|${freshParsed.tags.join(',')}|${freshParsed.priority ?? 'P2'}|${freshParsed.urgency ?? 'medium'}|${freshParsed.deadlineAt ?? ''}`;
+    const sig = `${freshParsed.cleanTitle}|${freshParsed.tags.join(',')}|${freshParsed.assignee ?? ''}|${freshParsed.priority ?? 'P2'}|${freshParsed.urgency ?? 'medium'}|${freshParsed.deadlineAt ?? ''}`;
     const nowMs = Date.now();
     if (lastSubmitRef.current.sig === sig && nowMs - lastSubmitRef.current.ts < 1500) {
       return;
@@ -263,6 +294,7 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
         priority: freshParsed.priority ?? 'P2',
         urgency: freshParsed.urgency ?? 'medium',
         tags: freshParsed.tags,
+        assignee: freshParsed.assignee ?? undefined,
         auto_create_pool: freshParsed.tags.length > 0,
         deadline_at: freshParsed.deadlineAt,
       });
@@ -317,6 +349,28 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
   };
 
   const hasContent = raw.trim().length > 0 || pickedDeadline !== null;
+
+  if (readOnly) {
+    return (
+      <div className="px-3.5 pb-2.5 pt-1.5">
+        <div
+          className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-[11.5px]"
+          style={{
+            background: 'var(--btn-bg)',
+            border: '1px solid var(--chip-border)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 truncate">
+            <Eye className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+            <span className="truncate">
+              正在查看 <b>{targetLabel || '同事'}</b> 的待办（对方当前为只读共享，可点击卡片查看备注或按负责人筛选）
+            </span>
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="px-3.5 pb-3 pt-1 relative">
@@ -400,7 +454,11 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
                 }
               }
             }}
-            placeholder="输入待办... 输入 # 选分类 / ! 选优先级 / @ 选紧急度 / due- 选时间"
+            placeholder={
+              targetLabel
+                ? `向「${targetLabel}」协作录入待办... #分类 / &负责人 / !优先级 / @紧急度 / due-`
+                : '输入待办... #分类 / &负责人 / !优先级 / @紧急度 / due- 选时间'
+            }
             className="flex-1 bg-transparent outline-none text-[13px]"
             style={{ color: 'var(--text-primary)' }}
           />
@@ -455,6 +513,8 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
               <span>
                 {activeTrigger?.kind === '#'
                   ? '选择分类池（或直接输入新名称）'
+                  : activeTrigger?.kind === '&'
+                  ? '选择负责人（默认自己，输入新姓名自动新增）'
                   : activeTrigger?.kind === '!'
                   ? '选择优先级'
                   : '选择紧急度'}
@@ -515,6 +575,21 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
                 </span>
               </div>
             )}
+
+            {newAssigneeHint && (
+              <div
+                className="flex items-center gap-1.5 px-2.5 py-1.5 mt-0.5 rounded-lg text-[11px]"
+                style={{
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+              >
+                <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  提交后自动新增负责人 <b>「{newAssigneeHint}」</b>
+                </span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -534,6 +609,18 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
               }}
             >
               #分类
+            </button>
+            <button
+              type="button"
+              onClick={() => insertToken('&')}
+              className="px-2 py-0.5 rounded-full text-[11px] transition-colors hover:opacity-80"
+              style={{
+                background: 'var(--chip-bg)',
+                border: '1px solid var(--chip-border)',
+                color: 'var(--chip-text)',
+              }}
+            >
+              &amp;负责人
             </button>
             <button
               type="button"
@@ -634,6 +721,25 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
                 style={{ background: 'var(--chip-bg)', color: 'var(--chip-text)' }}
               >
                 @{parsed.urgency === 'high' ? '高' : parsed.urgency === 'low' ? '低' : '中'}
+              </span>
+            )}
+            {parsed.assignee && (
+              <span
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                style={
+                  parsedAssigneeIsNew
+                    ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                    : {
+                        background: 'var(--chip-bg)',
+                        border: '1px solid var(--chip-border)',
+                        color: 'var(--text-primary)',
+                      }
+                }
+              >
+                <User className="w-3 h-3" />
+                <span>
+                  {parsedAssigneeIsNew ? `将新增负责人：${parsed.assignee}` : parsed.assignee}
+                </span>
               </span>
             )}
             {parsed.tags.map((t) => (

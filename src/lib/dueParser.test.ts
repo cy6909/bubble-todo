@@ -10,6 +10,7 @@ import {
   evaluateTaskPulseSchedule,
   isStageEscalation,
 } from './reminderPulse';
+import { resolveAssigneeDisplay } from './assignee';
 import type { TaskWithScore } from '../types';
 
 describe('parseQuickInput (enhanced due: & due-)', () => {
@@ -61,6 +62,7 @@ describe('Bubble Score & Opacity mapping', () => {
     status: 'todo',
     priority: 'P2',
     urgency: 'medium',
+    assignee: '自己',
     tags: [],
     pool_id: 'work',
     manual_pool: false,
@@ -141,7 +143,79 @@ describe('detectActiveTriggerToken (#, !, @ autocomplete)', () => {
       start: 5,
       end: 7,
     });
+    expect(detectActiveTriggerToken('联调接口 &张', 7)).toEqual({
+      kind: '&',
+      query: '张',
+      start: 5,
+      end: 7,
+    });
     expect(detectActiveTriggerToken('排查超时 #工作 ', 9)).toBeNull();
+  });
+
+  it('parses &assignee and owner:assignee without breaking standalone & in titles', () => {
+    const res1 = parseQuickInput('联调登录接口 #研发排障 !P1 &张三 due:18:00', new Date(2026, 11, 15, 10, 0, 0));
+    expect(res1.cleanTitle).toBe('联调登录接口');
+    expect(res1.assignee).toBe('张三');
+    expect(res1.tags).toEqual(['研发排障']);
+    expect(res1.priority).toBe('P1');
+
+    const res2 = parseQuickInput('核对发布文档 owner:李四', new Date(2026, 11, 15, 10, 0, 0));
+    expect(res2.cleanTitle).toBe('核对发布文档');
+    expect(res2.assignee).toBe('李四');
+
+    // Standalone `&` surrounded by spaces stays part of the title!
+    const res3 = parseQuickInput('准备礼物 & 纪念日计划 #个人', new Date(2026, 11, 15, 10, 0, 0));
+    expect(res3.cleanTitle).toBe('准备礼物 & 纪念日计划');
+    expect(res3.assignee).toBeNull();
+  });
+});
+
+describe('resolveAssigneeDisplay (local & LAN peer perspective aliases)', () => {
+  it('maps peer "自己" to colleague display alias without changing actual stored value', () => {
+    const rAlias = resolveAssigneeDisplay('自己', {
+      isPeerTab: true,
+      peerSelfAlias: '前端-小李',
+      displayMode: 'alias',
+    });
+    expect(rAlias.displayLabel).toBe('前端-小李');
+    expect(rAlias.actualName).toBe('自己');
+    expect(rAlias.isAliased).toBe(true);
+
+    const rBoth = resolveAssigneeDisplay('自己', {
+      isPeerTab: true,
+      peerSelfAlias: '前端-小李',
+      displayMode: 'both',
+    });
+    expect(rBoth.displayLabel).toBe('前端-小李 (自己)');
+    expect(rBoth.actualName).toBe('自己');
+
+    const rOrig = resolveAssigneeDisplay('自己', {
+      isPeerTab: true,
+      peerSelfAlias: '前端-小李',
+      displayMode: 'original',
+    });
+    expect(rOrig.displayLabel).toBe('自己');
+    expect(rOrig.actualName).toBe('自己');
+  });
+
+  it('applies custom per-peer aliases and detects tasks assigned to me', () => {
+    const rCustom = resolveAssigneeDisplay('zhangsan', {
+      isPeerTab: true,
+      peerSelfAlias: '小李',
+      peerAliases: { zhangsan: '后端张工' },
+      displayMode: 'alias',
+    });
+    expect(rCustom.displayLabel).toBe('后端张工');
+    expect(rCustom.actualName).toBe('zhangsan');
+
+    const rMe = resolveAssigneeDisplay('小明', {
+      isPeerTab: true,
+      peerSelfAlias: '小李',
+      displayMode: 'alias',
+      myLanDisplayName: '小明',
+    });
+    expect(rMe.isAssignedToMe).toBe(true);
+    expect(rMe.displayLabel).toBe('小明');
   });
 });
 

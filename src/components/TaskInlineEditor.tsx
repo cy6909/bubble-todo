@@ -1,12 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, Eye, Edit3, Lock, Trash2, Unlock, X } from 'lucide-react';
-import type { Pool, Priority, TaskWithScore, UpdateTaskInput, Urgency } from '../types';
+import { Calendar, Check, Edit3, Eye, Lock, Trash2, Unlock, User, X } from 'lucide-react';
+import type { Assignee, Pool, Priority, TaskWithScore, UpdateTaskInput, Urgency } from '../types';
+import type { ResolvedAssigneeDisplay } from '../lib/assignee';
+import { DEFAULT_ASSIGNEE } from '../lib/assignee';
 import { formatDisplayDateTime, parseIsoDate } from '../lib/time';
 import { DueCalendarPopover } from './DueCalendarPopover';
 
 interface TaskInlineEditorProps {
   task: TaskWithScore;
   pools: Pool[];
+  assignees: Assignee[];
+  assigneeDisplay?: ResolvedAssigneeDisplay;
+  readOnly?: boolean;
   onSave: (input: UpdateTaskInput) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onClose: () => void;
@@ -75,10 +80,14 @@ function renderInlineMd(text: string): React.ReactNode {
 
 /**
  * Mounted-on-demand in-place vertical task editor inside the swimlane (no modal covering adjacent lanes).
+ * Supports assignee selection / auto-creation and clean read-only inspection on read-only LAN peer tabs.
  */
 export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
   task,
   pools,
+  assignees,
+  assigneeDisplay,
+  readOnly = false,
   onSave,
   onDelete,
   onClose,
@@ -92,6 +101,7 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
   const [poolId, setPoolId] = useState<string>(task.pool_id ?? pools[0]?.id ?? '');
   const [manualPool, setManualPool] = useState<boolean>(task.manual_pool);
   const [tagsRaw, setTagsRaw] = useState(task.tags.join(' '));
+  const [assignee, setAssignee] = useState<string>(task.assignee || DEFAULT_ASSIGNEE);
   const [deadlineAt, setDeadlineAt] = useState<string | null>(task.deadline_at);
   const [remindBefore, setRemindBefore] = useState<number>(task.remind_before_minutes);
   const [previewMd, setPreviewMd] = useState(false);
@@ -123,6 +133,7 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
         priority,
         urgency,
         tags,
+        assignee: assignee.trim() || DEFAULT_ASSIGNEE,
         pool_id: poolId || null,
         manual_pool: poolChanged ? true : manualPool,
         deadline_at: deadlineAt,
@@ -133,6 +144,60 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
       setSaving(false);
     }
   };
+
+  if (readOnly) {
+    return (
+      <div
+        ref={editorRef}
+        className="mt-2.5 pt-2.5 space-y-2 text-xs relative"
+        style={{ borderTop: '1px solid var(--chip-border)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex flex-wrap items-center gap-2 text-[11px]"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <span className="inline-flex items-center gap-1">
+            <User className="w-3 h-3" />
+            <span>
+              负责人：<b>{assigneeDisplay?.displayLabel ?? (task.assignee || DEFAULT_ASSIGNEE)}</b>
+              {assigneeDisplay?.isAliased && (
+                <span className="opacity-65">（实际：{assigneeDisplay.actualName}）</span>
+              )}
+            </span>
+          </span>
+          {deadlineDisplay && (
+            <span className="inline-flex items-center gap-1 font-mono">
+              <Calendar className="w-3 h-3" />
+              <span>{deadlineDisplay}</span>
+            </span>
+          )}
+        </div>
+
+        <div
+          className="min-h-[44px] px-2.5 py-1.5 rounded-lg"
+          style={{ background: 'var(--btn-bg)', border: '1px solid var(--chip-border)' }}
+        >
+          {task.description.trim() ? (
+            renderSimpleMarkdown(task.description)
+          ) : (
+            <span className="text-[11px] opacity-50">暂无备注说明</span>
+          )}
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-2.5 py-1 rounded-lg text-[11px]"
+            style={{ background: 'var(--btn-bg)', color: 'var(--text-secondary)' }}
+          >
+            收起
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -291,6 +356,53 @@ export const TaskInlineEditor: React.FC<TaskInlineEditorProps> = ({
           {manualPool ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
           <span>{manualPool ? '已锁池' : '自动池'}</span>
         </button>
+      </div>
+
+      {/* Assignee Selector + Free Input (auto-creates if new) */}
+      <div className="space-y-1">
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 text-[11px] shrink-0" style={{ color: 'var(--text-muted)' }}>
+            <User className="w-3 h-3" />
+            <span>负责人</span>
+          </div>
+          <input
+            type="text"
+            list={`assignees-${task.id}`}
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            placeholder="默认「自己」，输入新姓名保存后自动新增"
+            className="flex-1 px-2 py-1 rounded-lg text-xs outline-none"
+            style={{
+              background: 'var(--input-bg)',
+              border: '1px solid var(--input-border)',
+              color: 'var(--text-primary)',
+            }}
+          />
+          <datalist id={`assignees-${task.id}`}>
+            {assignees.map((a) => (
+              <option key={a.id} value={a.name} />
+            ))}
+          </datalist>
+        </div>
+        {assignees.length > 1 && (
+          <div className="flex flex-wrap gap-1">
+            {assignees.slice(0, 6).map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => setAssignee(a.name)}
+                className="px-1.5 py-0.5 rounded-full text-[10px] transition-colors"
+                style={
+                  assignee === a.name
+                    ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
+                    : { background: 'var(--btn-bg)', color: 'var(--text-secondary)' }
+                }
+              >
+                {a.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Tags */}

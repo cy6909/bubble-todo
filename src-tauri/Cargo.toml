@@ -8,7 +8,7 @@ members = [
 
 [package]
 name = "bubble-todo"
-version = "0.2.0"
+version = "0.3.0"
 description = "极简桌面待办便签系统（含自动分池与 MCP）"
 authors = ["bubble-todo"]
 edition = "2021"
@@ -31,6 +31,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net",
 axum = "0.7"
 tower-http = { version = "0.6", features = ["cors"] }
 chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+socket2 = "0.6"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

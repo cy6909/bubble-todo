@@ -27,9 +27,13 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
     - **P1 / Medium-High**: Upper middle, `88%–94%` opacity;
     - **P2 / P3 Normal**: Lower middle, `70%–84%` opacity;
     - **Completed (Done)**: Strikethrough and sinks to the bottom at `32%` opacity (`92%` on hover for easy review or undo).
-- **Horizontal Auto-Pooled Swimlanes, `#` / `!` / `@` Autocomplete & Auto-Create Category**
+- **Horizontal Auto-Pooled Swimlanes, `#` / `!` / `@` / `&` Autocomplete & Auto-Create Categories / Assignees**
   - Ships with `Work`, `Dev/Troubleshooting`, `Personal`, and `Inbox` pools (fully customizable colors, `match_tags`, and `match_keywords`), drag-and-drop cross-lane transfer (locks `manual_pool = 1`), and inline card expansion for editing Markdown notes and all task properties without blocking adjacent lanes.
-  - Typing `#`, `!`, or `@` in Quick Capture pops up a keyboard-navigable dropdown (`↑`/`↓` + `Enter`/`Tab`). Submitting an unmatched `#NewCategory` automatically creates a new dedicated swimlane instead of forcing it into an unrelated pool.
+  - Typing `#`, `!`, `@`, or `&` in Quick Capture pops up a keyboard-navigable dropdown (`↑`/`↓` + `Enter`/`Tab`). Submitting an unmatched `#NewCategory` creates a new dedicated swimlane automatically; `&Assignee` (or `owner:Name`) assigns a task owner (defaults to `"自己"` / self), auto-creates unknown assignees on submit, and unlocks a compact 1-click **Assignee Filter Strip** whenever 2+ assignees exist on the board.
+- **LAN Colleague Matching, Renameable Multi-Tab Workspace & Display-Only Assignee Aliases**
+  - Built-in isolated LAN peer service (TCP `17892` + UDP broadcast discovery `17893`, separate from loopback MCP port `17890`) secured by a 6-digit pair code and explicit **Read-Only vs. Collaborative Read/Write** permission toggle, with both automatic subnet discovery and manual `IP:Port` pairing.
+  - Connected colleagues appear as **selectable, freely renameable tabs** next to **My Todos** (`我的待办`) with live online indicators, refresh, and real-time polling so cross-teammate tasks stay organized side by side.
+  - **Perspective-Aware & Display-Only Assignee Aliases (Zero Data Mutation)**: When viewing a colleague's tab, their stored `"自己"` automatically renders under that colleague's display name (instead of confusingly looking like your own self), with customizable per-tab and global alias maps plus 3 display modes (**Alias Only / Alias (Original) / Original Only**). Hover tooltips always expose the untouched underlying stored value.
 - **Dual-Mode Deadline Capture (`due:` & `due-`)**
   - Inline shorthand: `due:18:00`, `due 18:30`, `due:1830`, `due:18:30:00` (time-only defaults to today with a one-click "push to tomorrow" chip if already past), plus relative shorthands `due:+30m`, `due:+2h`, `due:+1d`.
   - Typing `due-` opens an interactive calendar grid + exact `HH:MM:SS` precision picker right below the caret.
@@ -49,7 +53,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 Download the latest release from [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest):
 
-1. **Recommended — Installer (`BubbleTodo-0.2.0-x64-setup.exe`)**
+1. **Recommended — Installer (`BubbleTodo-0.3.0-x64-setup.exe`)**
    - Per-user installation (no administrator privileges required), installs to `%LOCALAPPDATA%\BubbleTodo\`.
    - Installs **both** the desktop app (`bubble-todo.exe`) and the MCP server (`bubble-todo-mcp.exe`), plus Start Menu and Desktop shortcuts.
 2. **Portable Binaries**: Download `bubble-todo.exe` and `bubble-todo-mcp.exe` directly into any folder and run immediately.
@@ -69,6 +73,7 @@ Press `Alt + Space` (customizable in Settings) from anywhere to focus Quick Capt
 | `#Work` / `#Learning` | Category / Tag | Typing `#` opens existing pool autocomplete (`↑/↓`, `Enter`); an unmatched `#Category` creates a new swimlane automatically |
 | `!P0` – `!P3` | Priority | Typing `!` opens priority autocomplete (`P0` highest, `P3` lowest, default `P2`) |
 | `@high` / `@medium` / `@low` | Urgency | Also supports Chinese `@高` / `@中` / `@低`; typing `@` opens autocomplete |
+| `&Alice` / `owner:Alice` | Assignee / Owner | Defaults to `"自己"` (self); typing `&` opens autocomplete and unknown names auto-create on submit (spaced `A & B` is left untouched) |
 | `due:18:00` / `due 1830` | Today's Deadline | Time-only binds to today; offers a one-click rollover to tomorrow if already passed |
 | `due:+30m` / `due:+2h` | Relative Deadline | Supports minutes (`m`), hours (`h`), and days (`d`) |
 | `due-` | Interactive Picker | Opens a floating Y/M/D calendar + `HH:MM:SS` precision time picker |
@@ -76,10 +81,17 @@ Press `Alt + Space` (customizable in Settings) from anywhere to focus Quick Capt
 **Examples**:
 
 ```text
-Review Q2 roadmap proposal #Work !P0 @high due:18:30
-Investigate API gateway timeout #Dev !P0 @high due:+45m
+Review Q2 roadmap proposal #Work !P0 @high &Alice due:18:30
+Investigate API gateway timeout #Dev !P0 @high &Bob due:+45m
 Organize monthly reading list #Learning !P2 due-
 ```
+
+### 1.5 LAN Colleague Matching & Display-Only Assignee Aliases
+
+1. **Enable Sharing & Pair Code**: Click **`+ 局域网匹配同事` (LAN Match)** in the tab bar to open the collaboration drawer. Toggle LAN sharing on, set your display name, copy your 6-digit pair code, and choose whether peers are read-only (default) or allowed to collaborate (create/edit/complete tasks).
+2. **Auto-Discover or Direct Connect**: Click **Scan LAN** to list peers broadcasting on the same subnet, enter their 6-digit pair code, and connect — or enter `IP:Port` + pair code manually across restricted VLANs.
+3. **Multi-Tab Switching & Renaming**: Connected colleagues appear as workspace tabs beside **My Todos**. Click to inspect their live swimlanes, or double-click / click the edit icon to rename any colleague tab freely.
+4. **Display-Only Assignee Aliases**: Click the `👤` button on any peer tab (or open the **Peer Tabs & Aliases** tab) to customize how that colleague's `"自己"` (self) or any other assignee name is rendered locally (**Alias Only**, **Alias (Original)**, or **Original Only**). Actual stored values in both local and peer SQLite databases are **never modified**.
 
 ### 2. Three-State Visibility & Controls
 
@@ -225,7 +237,9 @@ Endpoints exposed:
 | `--http [host:port]` | *(stdio if omitted)* | Run over Streamable HTTP (defaults to `127.0.0.1:17891` when value omitted) |
 | `--db <path>` / `BUBBLE_TODO_DB_PATH` | `%LOCALAPPDATA%\bubble-todo\bubble-todo.db` | Override SQLite database path |
 | `--api-url <url>` / `BUBBLE_TODO_API_URL` | `http://127.0.0.1:17890` | Desktop live-sync HTTP base URL |
-| `BUBBLE_TODO_API_PORT` | `17890` | Local HTTP sync port bound by `bubble-todo.exe` |
+| `BUBBLE_TODO_API_PORT` | `17890` | Local loopback HTTP sync port bound by `bubble-todo.exe` (`127.0.0.1`) |
+| `BUBBLE_TODO_LAN_PORT` | `17892` | Dedicated LAN collaboration HTTP port (pair-code authenticated when enabled) |
+| `BUBBLE_TODO_DISCOVERY_PORT` | `17893` | LAN UDP broadcast discovery port |
 
 ---
 
@@ -233,9 +247,9 @@ Endpoints exposed:
 
 | Tool Name | Purpose | Key Arguments |
 | --- | --- | --- |
-| `list_tasks` | Query active/completed tasks sorted by Bubble Score | `status` (`todo`/`done`/`all`), `pool_id`, `tag`, `priority`, `urgency`, `overdue_only`, `query` |
-| `create_task` | Create a new task with auto-pooling and live UI bubble elevation | `title` *(required)*, `description`, `priority`, `urgency`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (ISO-8601), `remind_before_minutes` |
-| `update_task` | Partially update title, Markdown notes, priority, deadline, or pool | `id` *(required)*, `title`, `description`, `status`, `priority`, `urgency`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (`null` clears) |
+| `list_tasks` | Query active/completed tasks sorted by Bubble Score | `status` (`todo`/`done`/`all`), `pool_id`, `tag`, `priority`, `urgency`, `assignee`, `overdue_only`, `query` |
+| `create_task` | Create a new task with auto-pooling, auto-assignee, and live UI bubble elevation | `title` *(required)*, `description`, `priority`, `urgency`, `assignee` *(default `"自己"`)*, `tags`, `pool_id`, `manual_pool`, `deadline_at` (ISO-8601), `remind_before_minutes` |
+| `update_task` | Partially update title, Markdown notes, assignee, priority, deadline, or pool | `id` *(required)*, `title`, `description`, `status`, `priority`, `urgency`, `assignee`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (`null` clears) |
 | `complete_task` | Mark a task done (fade & sink) or reopen it | `id` *(required)*, `completed` (`true`/`false`) |
 | `get_daily_summary_context` | Fetch today's completed, newly created, due-today, overdue, stalled high-priority tasks & pool stats | *(none)* |
 | `get_deadline_alerts` | List overdue and upcoming tasks within the next N hours | `within_hours` *(default `24`)* |
@@ -282,14 +296,15 @@ bubble-todo/
 ├── src/                            # React 18 + TS + Tailwind + Framer Motion frontend
 │   ├── styles/tokens.css           # Dual-theme CSS Variables (pastel-bubble / warm-dusk)
 │   ├── styles/globals.css          # Solid card styles & GPU orbit / breathe countdown pulses
-│   ├── lib/dueParser.ts            # Inline syntax (# / ! / @ / due: / due-) & autocomplete detector
+│   ├── lib/dueParser.ts            # Inline syntax (# / ! / @ / & / due: / due-) & autocomplete detector
+│   ├── lib/assignee.ts             # Perspective-aware & display-only assignee alias resolver
 │   ├── lib/bubble.ts               # Bubble Score ranking & tiered opacity mapping
 │   ├── lib/reminderPulse.ts        # Multi-stage countdown pulse schedule evaluator
 │   ├── hooks/useIdleAmbient.ts     # Focus-aware 3-tier visibility state machine
 │   ├── hooks/useCountdownPulse.ts  # Countdown pulse scheduler & 5-minute live second ticker
-│   └── components/                 # TopBar / QuickCapture / DueCalendarPopover / Swimlane / TaskCard / Drawers
+│   └── components/                 # TopBar / WorkspaceTabs / QuickCapture / Swimlane / TaskCard / LanPeersDrawer / Drawers
 └── src-tauri/                      # Rust Cargo Workspace
-    ├── src/                        # Tauri 2 shell, single-instance mutex, local HTTP API, unified scheduler
+    ├── src/                        # Tauri 2 shell, single-instance mutex, system tray, local HTTP API, LAN discovery & peer server (lan.rs)
     └── crates/
         ├── core/                   # bubble-todo-core: SQLite (WAL), auto-pooling, scoring, snapshots & cleanup
         └── mcp/                    # bubble-todo-mcp: standalone Rust MCP Server (stdio / Streamable HTTP)

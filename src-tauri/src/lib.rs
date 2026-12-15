@@ -1,6 +1,7 @@
 mod autostart;
 mod commands;
 mod http_api;
+mod lan;
 mod logging;
 mod scheduler;
 mod window_state;
@@ -188,6 +189,16 @@ pub fn run() {
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(settings.api_port);
 
+    let lan_port = std::env::var("BUBBLE_TODO_LAN_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(settings.lan.lan_port);
+
+    let discovery_port = std::env::var("BUBBLE_TODO_DISCOVERY_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(settings.lan.discovery_port);
+
     // Single-instance guard on Windows: reuse existing running window instead of spawning a second one
     #[cfg(target_os = "windows")]
     let _single_instance_guard = match acquire_single_instance_or_wake(api_port) {
@@ -238,6 +249,17 @@ pub fn run() {
             commands::create_pool,
             commands::update_pool,
             commands::delete_pool,
+            commands::list_assignees,
+            commands::create_assignee,
+            commands::delete_assignee,
+            commands::get_lan_status,
+            commands::discover_lan_peers,
+            commands::probe_lan_peer,
+            commands::fetch_lan_peer_board,
+            commands::create_lan_peer_task,
+            commands::update_lan_peer_task,
+            commands::complete_lan_peer_task,
+            commands::delete_lan_peer_task,
             commands::get_settings,
             commands::update_settings,
             commands::set_always_on_top,
@@ -543,16 +565,43 @@ pub fn run() {
                 scheduler::run_unified_scheduler(db_sched, handle_sched).await;
             });
 
-            // 5. Spawn local HTTP sync server on 127.0.0.1:{api_port} for real-time MCP synchronization
+            // 5. Initialize LAN peer runtime (HTTP peer sync on 0.0.0.0:{lan_port} + UDP discovery on {discovery_port})
+            let lan_rt = lan::LanRuntime::new(
+                Arc::clone(&db_for_setup),
+                handle.clone(),
+                lan_port,
+                discovery_port,
+            );
+            app.manage(lan_rt.clone());
+
+            let lan_http = lan_rt.clone();
+            tauri::async_runtime::spawn(async move {
+                lan::start_lan_http_server(lan_http).await;
+            });
+
+            let lan_udp = lan_rt.clone();
+            tauri::async_runtime::spawn(async move {
+                lan::start_lan_udp_discovery(lan_udp).await;
+            });
+
+            // 6. Spawn local HTTP sync server on 127.0.0.1:{api_port} for real-time MCP synchronization
             let db_http = Arc::clone(&db_for_setup);
             let handle_http = handle.clone();
+            let lan_for_local_http = lan_rt.clone();
             tauri::async_runtime::spawn(async move {
-                http_api::start_local_http_server(db_http, handle_http, api_port).await;
+                http_api::start_local_http_server(db_http, handle_http, lan_for_local_http, api_port)
+                    .await;
             });
 
             log_line(
                 "INFO",
-                &format!("Bubble Todo v{} setup complete (HTTP sync port={})", env!("CARGO_PKG_VERSION"), api_port),
+                &format!(
+                    "Bubble Todo v{} setup complete (local_api={}, lan_http={}, lan_udp={})",
+                    env!("CARGO_PKG_VERSION"),
+                    api_port,
+                    lan_port,
+                    discovery_port
+                ),
             );
             Ok(())
         })

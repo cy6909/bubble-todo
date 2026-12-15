@@ -1,4 +1,23 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+pub const DEFAULT_ASSIGNEE: &str = "自己";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Assignee {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub is_self: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CreateAssigneeInput {
+    pub name: String,
+    pub color: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Pool {
@@ -40,6 +59,7 @@ pub struct Task {
     pub priority: String, // "P0" | "P1" | "P2" | "P3"
     pub urgency: String, // "high" | "medium" | "low"
     pub tags: Vec<String>,
+    pub assignee: String,
     pub pool_id: Option<String>,
     pub manual_pool: bool,
     pub deadline_at: Option<String>,
@@ -67,6 +87,7 @@ pub struct CreateTaskInput {
     pub priority: Option<String>,
     pub urgency: Option<String>,
     pub tags: Option<Vec<String>>,
+    pub assignee: Option<String>,
     pub pool_id: Option<String>,
     pub manual_pool: Option<bool>,
     /// When true and the first `#tag` does not match any existing pool, automatically create a new pool for it.
@@ -85,6 +106,7 @@ pub struct UpdateTaskInput {
     pub priority: Option<String>,
     pub urgency: Option<String>,
     pub tags: Option<Vec<String>>,
+    pub assignee: Option<String>,
     pub pool_id: Option<String>,
     pub manual_pool: Option<bool>,
     /// Use `Some(Some(val))` to set deadline, `Some(None)` to clear deadline, `None` to leave unchanged.
@@ -106,6 +128,7 @@ pub struct TaskFilter {
     pub status: Option<String>,
     pub pool_id: Option<String>,
     pub tag: Option<String>,
+    pub assignee: Option<String>,
     pub priority: Option<String>,
     pub urgency: Option<String>,
     pub overdue_only: Option<bool>,
@@ -179,6 +202,69 @@ impl Default for ReminderPulseConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LanPeerTab {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub pair_code: String,
+    pub peer_node_id: String,
+    pub peer_display_name: String,
+    /// Local display alias for the colleague's own "自己" tasks (defaults to tab name when empty).
+    pub self_display_alias: String,
+    /// "alias" | "both" | "original" — controls local display only, never mutates remote stored value.
+    pub assignee_display_mode: String,
+    /// Per-peer local display-only mapping: actual stored assignee -> custom local display label.
+    pub assignee_aliases: BTreeMap<String, String>,
+}
+
+impl Default for LanPeerTab {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            host: String::new(),
+            port: 17892,
+            pair_code: String::new(),
+            peer_node_id: String::new(),
+            peer_display_name: String::new(),
+            self_display_alias: String::new(),
+            assignee_display_mode: "alias".to_string(),
+            assignee_aliases: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LanSettings {
+    pub enabled: bool,
+    pub node_id: String,
+    pub display_name: String,
+    pub lan_port: u16,
+    pub discovery_port: u16,
+    pub pair_code: String,
+    pub allow_write: bool,
+    pub peers: Vec<LanPeerTab>,
+}
+
+impl Default for LanSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            node_id: String::new(),
+            display_name: "我".to_string(),
+            lan_port: 17892,
+            discovery_port: 17893,
+            pair_code: String::new(),
+            allow_write: false,
+            peers: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -197,6 +283,9 @@ pub struct AppSettings {
     pub api_port: u16,
     pub close_action: String, // "ask" | "tray" | "quit"
     pub auto_start: bool,
+    pub assignee_display_mode: String, // "alias" | "both" | "original"
+    pub assignee_aliases: BTreeMap<String, String>,
+    pub lan: LanSettings,
     pub window_bounds: Option<WindowBounds>,
     pub reminder_pulse: ReminderPulseConfig,
 }
@@ -219,6 +308,9 @@ impl Default for AppSettings {
             api_port: 17890,
             close_action: "ask".to_string(),
             auto_start: false,
+            assignee_display_mode: "alias".to_string(),
+            assignee_aliases: BTreeMap::new(),
+            lan: LanSettings::default(),
             window_bounds: None,
             reminder_pulse: ReminderPulseConfig::default(),
         }
@@ -241,6 +333,9 @@ pub struct UpdateSettingsInput {
     pub min_column_width: Option<u32>,
     pub close_action: Option<String>,
     pub auto_start: Option<bool>,
+    pub assignee_display_mode: Option<String>,
+    pub assignee_aliases: Option<BTreeMap<String, String>>,
+    pub lan: Option<LanSettings>,
     pub window_bounds: Option<WindowBounds>,
     pub reminder_pulse: Option<ReminderPulseConfig>,
 }
@@ -296,5 +391,6 @@ pub struct PendingReminder {
 pub struct BoardState {
     pub pools: Vec<Pool>,
     pub tasks: Vec<TaskWithScore>,
+    pub assignees: Vec<Assignee>,
     pub settings: AppSettings,
 }

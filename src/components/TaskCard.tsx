@@ -1,15 +1,26 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Edit3, Hourglass, Lock } from 'lucide-react';
-import type { Pool, PulseEffectStyle, TaskWithScore, UpdateTaskInput, VisibilityMode } from '../types';
+import { Check, Edit3, Hourglass, Lock, User } from 'lucide-react';
+import type {
+  Assignee,
+  Pool,
+  PulseEffectStyle,
+  TaskWithScore,
+  UpdateTaskInput,
+  VisibilityMode,
+} from '../types';
 import type { ActivePulse } from '../hooks/useCountdownPulse';
 import { computeRenderedOpacity } from '../lib/bubble';
 import { formatDeadlineBadge } from '../lib/time';
+import { resolveAssigneeDisplay, type AssigneeDisplayContext } from '../lib/assignee';
 import { TaskInlineEditor } from './TaskInlineEditor';
 
 interface TaskCardProps {
   task: TaskWithScore;
   pools: Pool[];
+  assignees: Assignee[];
+  assigneeContext: AssigneeDisplayContext;
+  readOnly?: boolean;
   poolColor: string;
   baseAlpha: number;
   deepHideOpacity: number;
@@ -32,6 +43,9 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
   ({
     task,
     pools,
+    assignees,
+    assigneeContext,
+    readOnly = false,
     poolColor,
     baseAlpha,
     deepHideOpacity,
@@ -74,6 +88,21 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
       [task.deadline_at, nowTick]
     );
 
+    const assigneeInfo = useMemo(
+      () => resolveAssigneeDisplay(task.assignee, assigneeContext),
+      [assigneeContext, task.assignee]
+    );
+
+    const assigneeColor = useMemo(() => {
+      const found = assignees.find(
+        (a) => a.name.toLowerCase() === assigneeInfo.actualName.toLowerCase()
+      );
+      return found?.color ?? '#6CA6DF';
+    }, [assigneeInfo.actualName, assignees]);
+
+    const showAssigneePill =
+      assigneeContext.isPeerTab || !assigneeInfo.isLocalSelf || assigneeInfo.isAliased || !isHidden;
+
     const priorityStyle =
       task.priority === 'P0'
         ? { background: 'var(--prio-p0-bg)', color: 'var(--prio-p0-text)' }
@@ -102,8 +131,12 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
       >
         <div
           data-tier={task.tier}
-          draggable={!isExpanded}
+          draggable={!isExpanded && !readOnly}
           onDragStart={(e) => {
+            if (readOnly) {
+              e.preventDefault();
+              return;
+            }
             if (e.dataTransfer) {
               e.dataTransfer.setData('text/plain', task.id);
               e.dataTransfer.effectAllowed = 'move';
@@ -155,12 +188,16 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
         <div className="flex items-start gap-2">
           <button
             type="button"
+            disabled={readOnly}
             aria-label={isDone ? '撤销完成' : '标记完成'}
             onClick={(e) => {
               e.stopPropagation();
+              if (readOnly) return;
               void onToggleComplete(task.id, !isDone);
             }}
-            className="mt-0.5 w-4 h-4 rounded-[5px] flex items-center justify-center shrink-0 transition-all"
+            className={`mt-0.5 w-4 h-4 rounded-[5px] flex items-center justify-center shrink-0 transition-all ${
+              readOnly ? 'cursor-default opacity-75' : ''
+            }`}
             style={
               isDone
                 ? {
@@ -240,11 +277,38 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
             ) : (
               <>
                 <span
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold"
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap shrink-0"
                   style={priorityStyle}
                 >
                   !{task.priority} {urgencyLabel}
                 </span>
+                {showAssigneePill && (
+                  <span
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-medium max-w-[105px] truncate"
+                    title={assigneeInfo.tooltip}
+                    style={
+                      assigneeInfo.isAssignedToMe
+                        ? {
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                            border: '1px solid var(--accent)',
+                          }
+                        : !assigneeInfo.isLocalSelf || assigneeContext.isPeerTab
+                        ? {
+                            background: `color-mix(in srgb, ${assigneeColor} 16%, transparent)`,
+                            color: 'var(--text-primary)',
+                            border: `1px solid color-mix(in srgb, ${assigneeColor} 35%, transparent)`,
+                          }
+                        : {
+                            background: 'var(--chip-bg)',
+                            color: 'var(--text-muted)',
+                          }
+                    }
+                  >
+                    <User className="w-2.5 h-2.5 shrink-0 opacity-80" />
+                    <span className="truncate">{assigneeInfo.displayLabel}</span>
+                  </span>
+                )}
                 {task.tags.slice(0, isHidden ? 1 : 2).map((tag) => (
                   <span
                     key={tag}
@@ -282,6 +346,9 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
           <TaskInlineEditor
             task={task}
             pools={pools}
+            assignees={assignees}
+            assigneeDisplay={assigneeInfo}
+            readOnly={readOnly}
             onSave={onUpdateTask}
             onDelete={onDeleteTask}
             onClose={() => onToggleExpand(null)}

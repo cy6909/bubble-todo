@@ -4,6 +4,7 @@ import { formatDisplayDateTime, formatLocalIso } from './time';
 export interface ParsedQuickInput {
   cleanTitle: string;
   tags: string[];
+  assignee: string | null;
   priority: Priority | null;
   urgency: Urgency | null;
   deadlineAt: string | null;
@@ -26,6 +27,7 @@ function makeTodayDate(now: Date, h: number, m: number, s: number): Date | null 
 /**
  * Parse inline quick-capture syntax:
  * - `#标签`
+ * - `&负责人` (or `owner:负责人` / `负责人:负责人`) -> defaults to "自己" when omitted
  * - `!P0` ~ `!P3`
  * - `@高` / `@中` / `@低` (also `@high` / `@medium` / `@low`)
  * - `due:18:00`, `due 18:00`, `due:1830`, `due:18:30:00` -> binds to TODAY
@@ -41,6 +43,7 @@ export function parseQuickInput(
 ): ParsedQuickInput {
   let working = raw;
   const tags: string[] = [];
+  let assignee: string | null = null;
   let priority: Priority | null = null;
   let urgency: Urgency | null = null;
   let deadlineDate: Date | null = null;
@@ -178,7 +181,7 @@ export function parseQuickInput(
   working = working.replace(urgRe, ' ');
 
   // 7. Tags: #工作 #研发排障 #bug-1
-  const tagRe = /(?:^|\s)#([^\s#@!]+)(?=\s|$)/g;
+  const tagRe = /(?:^|\s)#([^\s#@!&]+)(?=\s|$)/g;
   let tagMatch: RegExpExecArray | null;
   while ((tagMatch = tagRe.exec(working)) !== null) {
     const cleanTag = tagMatch[1].trim();
@@ -187,6 +190,18 @@ export function parseQuickInput(
     }
   }
   working = working.replace(tagRe, ' ');
+
+  // 8. Assignee: &张三 | owner:张三 | 负责人:张三
+  // Note: requires at least 1 non-space char directly after `&`, so "礼物 & 纪念日" stays untouched!
+  const assigneeRe = /(?:^|\s)(?:&|(?:owner|负责人)[:：])([^\s#@!&]+)(?=\s|$)/gi;
+  let assigneeMatch: RegExpExecArray | null;
+  while ((assigneeMatch = assigneeRe.exec(working)) !== null) {
+    const cleanOwner = assigneeMatch[1].trim();
+    if (cleanOwner) {
+      assignee = cleanOwner;
+    }
+  }
+  working = working.replace(assigneeRe, ' ');
 
   const cleanTitle = working.replace(/\s+/g, ' ').trim();
 
@@ -204,6 +219,7 @@ export function parseQuickInput(
   return {
     cleanTitle,
     tags,
+    assignee,
     priority,
     urgency,
     deadlineAt: deadlineDate ? formatLocalIso(deadlineDate) : null,
@@ -221,14 +237,14 @@ export function stripDueTriggerToken(raw: string): string {
 }
 
 export interface ActiveTriggerToken {
-  kind: '#' | '!' | '@';
+  kind: '#' | '!' | '@' | '&';
   query: string;
   start: number;
   end: number;
 }
 
 /**
- * Detect whether the cursor is currently typing a `#`, `!`, or `@` token for autocomplete popup (Issue 7).
+ * Detect whether the cursor is currently typing a `#`, `!`, `@`, or `&` token for autocomplete popup.
  */
 export function detectActiveTriggerToken(
   raw: string,
@@ -236,9 +252,9 @@ export function detectActiveTriggerToken(
 ): ActiveTriggerToken | null {
   const pos = Math.max(0, Math.min(raw.length, caretPos));
   const before = raw.slice(0, pos);
-  const match = before.match(/(?:^|\s)([#!@])([^\s#!@]*)$/);
+  const match = before.match(/(?:^|\s)([#!@&])([^\s#!@&]*)$/);
   if (!match) return null;
-  const kind = match[1] as '#' | '!' | '@';
+  const kind = match[1] as '#' | '!' | '@' | '&';
   const query = match[2] ?? '';
   const tokenText = `${kind}${query}`;
   const start = pos - tokenText.length;

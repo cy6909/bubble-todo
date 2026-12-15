@@ -5,6 +5,20 @@ export type BubbleTier = 'critical' | 'high' | 'normal' | 'done';
 export type ThemeStyle = 'pastel-bubble' | 'warm-dusk';
 export type VisibilityMode = 'active' | 'ambient' | 'deep-hidden';
 export type CloseAction = 'ask' | 'tray' | 'quit';
+export type AssigneeDisplayMode = 'alias' | 'both' | 'original';
+
+export interface Assignee {
+  id: string;
+  name: string;
+  color: string;
+  is_self: boolean;
+  created_at: string;
+}
+
+export interface CreateAssigneeInput {
+  name: string;
+  color?: string;
+}
 
 export interface Pool {
   id: string;
@@ -24,6 +38,7 @@ export interface TaskWithScore {
   priority: Priority;
   urgency: Urgency;
   tags: string[];
+  assignee: string;
   pool_id: string | null;
   manual_pool: boolean;
   deadline_at: string | null;
@@ -65,6 +80,73 @@ export interface WindowBounds {
   height: number;
 }
 
+export interface LanPeerTab {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  pair_code: string;
+  peer_node_id: string;
+  peer_display_name: string;
+  self_display_alias: string;
+  assignee_display_mode: AssigneeDisplayMode;
+  assignee_aliases: Record<string, string>;
+}
+
+export interface LanSettings {
+  enabled: boolean;
+  node_id: string;
+  display_name: string;
+  lan_port: number;
+  discovery_port: number;
+  pair_code: string;
+  allow_write: boolean;
+  peers: LanPeerTab[];
+}
+
+export interface DiscoveredPeer {
+  node_id: string;
+  display_name: string;
+  host: string;
+  lan_port: number;
+  require_code: boolean;
+  allow_write: boolean;
+  version: string;
+  last_seen_ms: number;
+}
+
+export interface LanStatusInfo {
+  local_ip: string;
+  lan_port: number;
+  discovery_port: number;
+  enabled: boolean;
+  node_id: string;
+  display_name: string;
+  pair_code: string;
+  allow_write: boolean;
+}
+
+export interface LanPeerHandshake {
+  app: string;
+  version: string;
+  node_id: string;
+  display_name: string;
+  lan_port: number;
+  enabled: boolean;
+  require_code: boolean;
+  allow_write: boolean;
+}
+
+export interface PeerBoardResponse {
+  node_id: string;
+  display_name: string;
+  allow_write: boolean;
+  version: string;
+  pools: Pool[];
+  tasks: TaskWithScore[];
+  assignees: Assignee[];
+}
+
 export interface AppSettings {
   idle_hide_seconds: number;
   deep_hide_seconds: number;
@@ -81,6 +163,9 @@ export interface AppSettings {
   api_port: number;
   close_action: CloseAction;
   auto_start: boolean;
+  assignee_display_mode: AssigneeDisplayMode;
+  assignee_aliases: Record<string, string>;
+  lan: LanSettings;
   window_bounds: WindowBounds | null;
   reminder_pulse: ReminderPulseConfig;
 }
@@ -88,6 +173,7 @@ export interface AppSettings {
 export interface BoardState {
   pools: Pool[];
   tasks: TaskWithScore[];
+  assignees: Assignee[];
   settings: AppSettings;
 }
 
@@ -97,6 +183,7 @@ export interface CreateTaskInput {
   priority?: Priority;
   urgency?: Urgency;
   tags?: string[];
+  assignee?: string;
   pool_id?: string | null;
   manual_pool?: boolean;
   auto_create_pool?: boolean;
@@ -112,6 +199,7 @@ export interface UpdateTaskInput {
   priority?: Priority;
   urgency?: Urgency;
   tags?: string[];
+  assignee?: string;
   pool_id?: string | null;
   manual_pool?: boolean;
   auto_create_pool?: boolean;
