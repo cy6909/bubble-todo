@@ -5,7 +5,6 @@ import type {
   CreateAssigneeInput,
   CreatePoolInput,
   CreateTaskInput,
-  DailySnapshot,
   DailySummaryContext,
   DeadlineAlertsResult,
   DiscoveredPeer,
@@ -14,7 +13,6 @@ import type {
   PeerBoardResponse,
   Pool,
   RuntimeInfo,
-  SnapshotTriggerResult,
   TaskWithScore,
   UpdatePoolInput,
   UpdateTaskInput,
@@ -360,6 +358,18 @@ export const api = {
     }
   },
 
+  async minimizeToDesktopTray(): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('minimize_to_desktop_tray');
+    }
+  },
+
+  async restoreFromDesktopTray(): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('restore_from_desktop_tray');
+    }
+  },
+
   async openColleaguesWindow(initialTab?: string): Promise<void> {
     if (isTauriRuntime()) {
       return tauriInvoke<void>('open_colleagues_window', {
@@ -418,46 +428,12 @@ export const api = {
     return resp.json();
   },
 
-  async listSnapshots(limit = 14): Promise<DailySnapshot[]> {
-    if (isTauriRuntime()) {
-      return tauriInvoke<DailySnapshot[]>('list_snapshots', { limit });
-    }
-    const resp = await fetch(`${LOCAL_API_BASE}/api/snapshots?limit=${limit}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    return resp.json();
-  },
-
-  async triggerSnapshotNow(opts?: {
-    cleanDone?: boolean;
-    forceOverwrite?: boolean;
-    aiSummary?: string;
-  }): Promise<SnapshotTriggerResult> {
-    if (isTauriRuntime()) {
-      return tauriInvoke<SnapshotTriggerResult>('trigger_snapshot_now', {
-        cleanDone: opts?.cleanDone,
-        forceOverwrite: opts?.forceOverwrite ?? true,
-        aiSummary: opts?.aiSummary,
-      });
-    }
-    const resp = await fetch(`${LOCAL_API_BASE}/api/snapshots/trigger`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        clean_done: opts?.cleanDone,
-        force_overwrite: opts?.forceOverwrite ?? true,
-        ai_summary: opts?.aiSummary,
-      }),
-    });
-    if (!resp.ok) throw new Error(await resp.text());
-    return resp.json();
-  },
-
   async getRuntimeInfo(): Promise<RuntimeInfo> {
     if (isTauriRuntime()) {
       return tauriInvoke<RuntimeInfo>('get_runtime_info');
     }
     return {
-      version: '0.4.2',
+      version: '0.5.0',
       db_path: 'browser-preview',
       api_url: LOCAL_API_BASE,
       mcp_http_default_url: 'http://127.0.0.1:17891/mcp',

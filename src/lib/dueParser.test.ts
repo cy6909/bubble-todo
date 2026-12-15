@@ -12,6 +12,15 @@ import {
 } from './reminderPulse';
 import { resolveAssigneeDisplay } from './assignee';
 import { buildColleagueColumns, countColleagueTodoTasks, isSelfAssignee } from './colleagues';
+import {
+  buildDateSummaryMap,
+  buildTimelineDateKeys,
+  filterTasksForDate,
+  formatDayShortLabel,
+  formatDefaultDeadlineForDate,
+  getTaskDateKeys,
+  shouldShowInMyTodos,
+} from './dateView';
 import type { AppSettings, TaskWithScore } from '../types';
 
 describe('parseQuickInput (enhanced due: & due-)', () => {
@@ -406,5 +415,87 @@ describe('Colleagues Sticky-Note Builder (Local &assignee + LAN Peers)', () => {
 
     // Count active (todo) tasks across local colleagues (1: 张三) + LAN peer (1: 重构登录页)
     expect(countColleagueTodoTasks(localTasks, peerBoards, baseSettings.lan.peers)).toBe(2);
+  });
+});
+
+describe('Date View Utilities (dateView.ts)', () => {
+  const mkDatedTask = (over: Partial<TaskWithScore>): TaskWithScore => ({
+    id: 'dt-1',
+    title: '历史任务',
+    description: '',
+    status: 'todo',
+    priority: 'P1',
+    urgency: 'medium',
+    assignee: '自己',
+    tags: [],
+    pool_id: 'work',
+    manual_pool: false,
+    deadline_at: null,
+    remind_before_minutes: 30,
+    completed_at: null,
+    created_at: '2026-12-10T09:00:00+08:00',
+    updated_at: '2026-12-10T09:00:00+08:00',
+    bubble_score: 40,
+    card_opacity: 0.85,
+    tier: 'normal',
+    is_overdue: false,
+    seconds_until_deadline: null,
+    ...over,
+  });
+
+  it('indexes completed tasks, pending tasks, and dot summaries across dates', () => {
+    const tDoneOld = mkDatedTask({
+      id: 'done-10',
+      status: 'done',
+      deadline_at: '2026-12-10T18:00:00+08:00',
+      completed_at: '2026-12-11T10:30:00+08:00',
+      created_at: '2026-12-10T09:00:00+08:00',
+    });
+    const tDoneToday = mkDatedTask({
+      id: 'done-today',
+      status: 'done',
+      completed_at: '2026-12-15T11:00:00+08:00',
+      created_at: '2026-12-15T09:00:00+08:00',
+    });
+    const tTodo = mkDatedTask({
+      id: 'todo-12',
+      status: 'todo',
+      deadline_at: '2026-12-12T15:00:00+08:00',
+      created_at: '2026-12-10T09:00:00+08:00',
+    });
+
+    expect(getTaskDateKeys(tDoneOld)).toEqual(['2026-12-10', '2026-12-11']);
+
+    const summary = buildDateSummaryMap([tDoneOld, tDoneToday, tTodo]);
+    expect(summary.get('2026-12-10')).toEqual({ todo: 1, done: 1, total: 2 });
+    expect(summary.get('2026-12-11')).toEqual({ todo: 0, done: 1, total: 1 });
+    expect(summary.get('2026-12-12')).toEqual({ todo: 1, done: 0, total: 1 });
+    expect(summary.get('2026-12-16')).toBeUndefined();
+
+    // Date tab retains BOTH completed and pending tasks for that day
+    expect(filterTasksForDate([tDoneOld, tDoneToday, tTodo], '2026-12-11').map((t) => t.id)).toEqual([
+      'done-10',
+    ]);
+    expect(filterTasksForDate([tDoneOld, tDoneToday, tTodo], '2026-12-10').map((t) => t.id)).toEqual([
+      'done-10',
+      'todo-12',
+    ]);
+
+    // "我的待办" shows active tasks + today's done tasks, while older done tasks remain indexed under Date tab
+    expect(shouldShowInMyTodos(tTodo, '2026-12-15')).toBe(true);
+    expect(shouldShowInMyTodos(tDoneToday, '2026-12-15')).toBe(true);
+    expect(shouldShowInMyTodos(tDoneOld, '2026-12-15')).toBe(false);
+  });
+
+  it('builds continuous timeline keys covering far history and formats date labels & deadlines', () => {
+    const summary = new Map([['2026-08-01', { todo: 0, done: 2, total: 2 }]]);
+    const keys = buildTimelineDateKeys('2026-12-15', summary, '2026-12-15');
+    expect(keys.includes('2026-08-01')).toBe(true);
+    expect(keys.includes('2026-12-15')).toBe(true);
+
+    expect(formatDayShortLabel('2026-12-15', '2026-12-15')).toBe('今天');
+    expect(formatDayShortLabel('2026-12-14', '2026-12-15')).toBe('昨天');
+    expect(formatDayShortLabel('2026-12-16', '2026-12-15')).toBe('明天');
+    expect(formatDefaultDeadlineForDate('2026-12-20')).toMatch(/^2026-12-20T18:00:00[+-]\d{2}:\d{2}$/);
   });
 });

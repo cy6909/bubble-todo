@@ -224,6 +224,7 @@ pub fn wake_and_focus(app: &AppHandle) {
     }
     if let Some(win) = app.get_webview_window("main") {
         apply_windows_low_memory(&win, false);
+        let _ = win.set_skip_taskbar(false);
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
@@ -415,15 +416,14 @@ pub fn run() {
             commands::exit_app,
             commands::set_low_memory_mode,
             commands::save_window_bounds,
+            commands::minimize_to_desktop_tray,
+            commands::restore_from_desktop_tray,
             commands::open_colleagues_window,
             commands::close_colleagues_window,
             commands::toggle_colleagues_window,
             commands::is_colleagues_window_open,
             commands::get_daily_summary_context,
             commands::get_deadline_alerts,
-            commands::list_snapshots,
-            commands::trigger_snapshot_now,
-            commands::update_snapshot_ai_summary,
             commands::get_runtime_info,
             commands::seed_demo_tasks,
         ])
@@ -440,8 +440,22 @@ pub fn run() {
                 let win_clone = win.clone();
                 let handle_win = handle.clone();
                 win.on_window_event(move |event| match event {
-                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                    WindowEvent::Moved(_) => {
                         debouncer_win.schedule(&win_clone, Arc::clone(&db_win));
+                    }
+                    WindowEvent::Resized(_) => {
+                        if matches!(win_clone.is_minimized(), Ok(true)) {
+                            let _ = win_clone.unminimize();
+                            let _ = win_clone.set_skip_taskbar(true);
+                            let _ = win_clone.show();
+                            let _ = handle_win.emit_to(
+                                "main",
+                                "enter-ambient",
+                                serde_json::json!({ "from_minimize": true }),
+                            );
+                        } else {
+                            debouncer_win.schedule(&win_clone, Arc::clone(&db_win));
+                        }
                     }
                     WindowEvent::Focused(focused) => {
                         let _ = handle_win.emit_to(
@@ -498,7 +512,7 @@ pub fn run() {
             let colleagues_item = CheckMenuItemBuilder::with_id("toggle_colleagues", "独立「同事便签」副窗口")
                 .checked(initial_settings.colleagues_window_open)
                 .build(app)?;
-            let ambient_item = MenuItemBuilder::with_id("ambient", "进入静默隐藏态").build(app)?;
+            let ambient_item = MenuItemBuilder::with_id("ambient", "最小化到托盘（保留桌面待办）").build(app)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
 
             let pin_item = CheckMenuItemBuilder::with_id("toggle_pin", "窗口置顶")
@@ -537,7 +551,6 @@ pub fn run() {
 
             let sep2 = PredefinedMenuItem::separator(app)?;
             let settings_item = MenuItemBuilder::with_id("open_settings", "打开系统设置...").build(app)?;
-            let snapshot_item = MenuItemBuilder::with_id("snapshot", "立即执行每日快照").build(app)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "退出 Bubble Todo").build(app)?;
 
@@ -554,7 +567,6 @@ pub fn run() {
                     &close_submenu,
                     &sep2,
                     &settings_item,
-                    &snapshot_item,
                     &sep3,
                     &quit_item,
                 ])
@@ -592,9 +604,10 @@ pub fn run() {
                     "ambient" => {
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.unminimize();
+                            let _ = win.set_skip_taskbar(true);
                             let _ = win.show();
                         }
-                        let _ = app.emit("enter-ambient", serde_json::json!({}));
+                        let _ = app.emit_to("main", "enter-ambient", serde_json::json!({ "from_minimize": true }));
                     }
                     "toggle_pin" => {
                         if let Ok(cur) = db_tray.get_settings() {
@@ -685,21 +698,6 @@ pub fn run() {
                     "open_settings" => {
                         wake_and_focus(app);
                         let _ = app.emit_to("main", "open-settings", serde_json::json!({}));
-                    }
-                    "snapshot" => {
-                        let now = chrono::Local::now();
-                        let date = now.format("%Y-%m-%d").to_string();
-                        if let Ok(s) = db_tray.get_settings() {
-                            if db_tray
-                                .take_snapshot(&date, s.auto_clean_done, s.keep_recent_done_hours, true, now)
-                                .is_ok()
-                            {
-                                let _ = app.emit(
-                                    "board-updated",
-                                    serde_json::json!({ "reason": "tray_snapshot" }),
-                                );
-                            }
-                        }
                     }
                     "quit" => {
                         log_line("INFO", "User clicked Quit in system tray.");

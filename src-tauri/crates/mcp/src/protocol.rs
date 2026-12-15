@@ -134,12 +134,12 @@ mod tests {
         .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "bubble-todo-mcp");
 
-        // 2. tools/list -> must expose all 9 required tools
+        // 2. tools/list -> must expose all 7 focused tools (no snapshots; date filter on list_tasks)
         let list = handle_jsonrpc(&backend, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}))
             .await
             .unwrap();
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 9);
+        assert_eq!(tools.len(), 7);
         let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
         for expected in [
             "list_tasks",
@@ -148,8 +148,6 @@ mod tests {
             "complete_task",
             "get_daily_summary_context",
             "get_deadline_alerts",
-            "get_daily_snapshots",
-            "trigger_snapshot_now",
             "manage_pools",
         ] {
             assert!(names.contains(&expected), "Missing MCP tool: {}", expected);
@@ -223,7 +221,7 @@ mod tests {
         .unwrap();
         assert_eq!(summary["result"]["structuredContent"]["summary"]["total_active"], 1);
 
-        // 6. complete_task + trigger_snapshot_now (clean_done = true) + get_daily_snapshots
+        // 6. complete_task + verify completed task remains permanently queryable by date
         let done = handle_jsonrpc(
             &backend,
             json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"complete_task","arguments":{"id":task_id,"completed":true}}}),
@@ -232,30 +230,20 @@ mod tests {
         .unwrap();
         assert_eq!(done["result"]["structuredContent"]["task"]["status"], "done");
 
-        let snap = handle_jsonrpc(
+        let today_str = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let listed_today = handle_jsonrpc(
             &backend,
-            json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"trigger_snapshot_now","arguments":{"clean_done":true,"ai_summary":"今日高优任务已全部清零"}}}),
+            json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list_tasks","arguments":{"date":today_str,"status":"done"}}}),
         )
         .await
         .unwrap();
-        assert_eq!(snap["result"]["structuredContent"]["result"]["cleaned_done_count"], 1);
-
-        let snaps = handle_jsonrpc(
-            &backend,
-            json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_daily_snapshots","arguments":{"limit":5}}}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(snaps["result"]["structuredContent"]["snapshots"].as_array().unwrap().len(), 1);
-
-        // 7. list_tasks should now be empty after atomic snapshot cleanup
-        let listed = handle_jsonrpc(
-            &backend,
-            json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"list_tasks","arguments":{}}}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(listed["result"]["structuredContent"]["tasks"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            listed_today["result"]["structuredContent"]["tasks"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
 
         // 8. manage_pools (create + list + delete)
         let pool_c = handle_jsonrpc(

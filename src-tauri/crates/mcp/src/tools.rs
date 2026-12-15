@@ -92,7 +92,7 @@ impl ToolBackend {
         json!([
             {
                 "name": "list_tasks",
-                "description": "查询当前活跃/已完成待办，按 Bubble Score 冒泡权重降序返回（已完成沉底）。支持按 status、pool_id、tag、priority、urgency、overdue_only、query 过滤。",
+                "description": "查询当前活跃/已完成待办，按 Bubble Score 冒泡权重降序返回（已完成沉底）。支持按 status、pool_id、tag、assignee、date、priority、urgency、overdue_only、query 过滤。",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -100,6 +100,7 @@ impl ToolBackend {
                         "pool_id": { "type": "string", "description": "按分类池 ID 过滤（如 work / dev / personal / inbox）" },
                         "tag": { "type": "string", "description": "按标签过滤（无需带 #）" },
                         "assignee": { "type": "string", "description": "按负责人姓名过滤（默认「自己」，无需带 &）" },
+                        "date": { "type": "string", "description": "按本地日期 YYYY-MM-DD 过滤（匹配截止、完成或创建日期，包含当天已完成待办）" },
                         "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
                         "urgency": { "type": "string", "enum": ["high", "medium", "low"] },
                         "overdue_only": { "type": "boolean", "description": "是否仅返回已逾期任务" },
@@ -180,31 +181,6 @@ impl ToolBackend {
                 }
             },
             {
-                "name": "get_daily_snapshots",
-                "description": "按日期区间拉取历史每日快照，用于周报、复盘、历史回溯与拖延模式分析。",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "start_date": { "type": "string", "description": "起始日期 YYYY-MM-DD（含）" },
-                        "end_date": { "type": "string", "description": "结束日期 YYYY-MM-DD（含）" },
-                        "limit": { "type": "integer", "default": 14, "description": "最多返回天数（1~365）" }
-                    }
-                }
-            },
-            {
-                "name": "trigger_snapshot_now",
-                "description": "手动触发一次每日快照归档（可选快照后事务安全清理已完成待办，也支持回写 AI 小结）。",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "snapshot_date": { "type": "string", "description": "可选快照日期 YYYY-MM-DD，默认今天" },
-                        "clean_done": { "type": "boolean", "description": "快照提交后是否清理已完成待办，默认遵循应用设置" },
-                        "force_overwrite": { "type": "boolean", "default": true, "description": "当日已有快照时是否覆盖更新" },
-                        "ai_summary": { "type": "string", "description": "可选：同时将该段 AI 小结写入当日快照记录" }
-                    }
-                }
-            },
-            {
                 "name": "manage_pools",
                 "description": "查询、新增、更新或删除横向分池及其自动路由规则（match_tags / match_keywords / sort_order）。",
                 "inputSchema": {
@@ -228,7 +204,7 @@ impl ToolBackend {
         match name {
             "list_tasks" => {
                 let mut qs = Vec::new();
-                for k in ["status", "pool_id", "tag", "assignee", "priority", "urgency", "query"] {
+                for k in ["status", "pool_id", "tag", "assignee", "date", "priority", "urgency", "query"] {
                     if let Some(v) = args.get(k).and_then(|x| x.as_str()) {
                         qs.push(format!("{}={}", k, urlencoding_simple(v)));
                     }
@@ -320,60 +296,6 @@ impl ToolBackend {
                     .get_deadline_alerts(now, within_hours)
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "source": "sqlite_fallback", "alerts": res }))
-            }
-            "get_daily_snapshots" => {
-                let start_date = args.get("start_date").and_then(|v| v.as_str());
-                let end_date = args.get("end_date").and_then(|v| v.as_str());
-                let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(14) as usize;
-
-                let mut qs = vec![format!("limit={}", limit)];
-                if let Some(s) = start_date {
-                    qs.push(format!("start_date={}", urlencoding_simple(s)));
-                }
-                if let Some(e) = end_date {
-                    qs.push(format!("end_date={}", urlencoding_simple(e)));
-                }
-                if let Some(val) = self
-                    .try_desktop_get(&format!("/api/snapshots?{}", qs.join("&")))
-                    .await
-                {
-                    return Ok(json!({ "source": "desktop_live", "snapshots": val }));
-                }
-                let snaps = self
-                    .db
-                    .list_snapshots(start_date, end_date, limit)
-                    .map_err(|e| e.to_string())?;
-                Ok(json!({ "source": "sqlite_fallback", "snapshots": snaps }))
-            }
-            "trigger_snapshot_now" => {
-                if let Some(res) = self.try_desktop_post("/api/snapshots/trigger", &args).await {
-                    return res.map(|v| json!({ "source": "desktop_live", "result": v }));
-                }
-                let settings = self.db.get_settings().map_err(|e| e.to_string())?;
-                let date = args
-                    .get("snapshot_date")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|| now.format("%Y-%m-%d").to_string());
-                let clean_done = args
-                    .get("clean_done")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(settings.auto_clean_done);
-                let force = args
-                    .get("force_overwrite")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(true);
-                let mut result = self
-                    .db
-                    .take_snapshot(&date, clean_done, settings.keep_recent_done_hours, force, now)
-                    .map_err(|e| e.to_string())?;
-                if let Some(summary) = args.get("ai_summary").and_then(|v| v.as_str()) {
-                    if !summary.is_empty() {
-                        let _ = self.db.update_snapshot_ai_summary(&date, summary);
-                        result.snapshot.ai_summary = summary.to_string();
-                    }
-                }
-                Ok(json!({ "source": "sqlite_fallback", "result": result }))
             }
             "manage_pools" => {
                 let action = args

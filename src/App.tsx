@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  CalendarDays,
   ExternalLink,
   EyeOff,
   GripHorizontal,
@@ -37,12 +38,21 @@ import {
   countColleagueTodoTasks,
   type ColleagueColumn,
 } from './lib/colleagues';
+import {
+  buildDateSummaryMap,
+  DATE_TAB_ID,
+  filterTasksForDate,
+  formatDefaultDeadlineForDate,
+  formatLocalDateKey,
+  shouldShowInMyTodos,
+} from './lib/dateView';
 import { DEFAULT_REMINDER_PULSE_CONFIG } from './lib/reminderPulse';
 import { useIdleAmbient } from './hooks/useIdleAmbient';
 import { useCountdownPulse } from './hooks/useCountdownPulse';
 import { ResizeHandles } from './components/ResizeHandles';
 import { TopBar } from './components/TopBar';
 import { WorkspaceTabs, type PeerConnectionMeta } from './components/WorkspaceTabs';
+import { DateTimelineBar } from './components/DateTimelineBar';
 import { QuickCapture } from './components/QuickCapture';
 import { Swimlane } from './components/Swimlane';
 import { AiSummaryDrawer } from './components/AiSummaryDrawer';
@@ -115,11 +125,13 @@ export function App() {
   const [assignees, setAssignees] = useState<Assignee[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
-  // Multi-tab workspace state: 'local' | 'colleagues' | peer.id
+  // Multi-tab workspace state: 'local' | 'dates' | 'colleagues' | peer.id
   const [activeTabId, setActiveTabId] = useState<string>(initialWin.initialTab);
   const [peerBoards, setPeerBoards] = useState<Record<string, PeerBoardResponse>>({});
   const [peerMetaMap, setPeerMetaMap] = useState<Record<string, PeerConnectionMeta>>({});
   const [assigneeFilter, setAssigneeFilter] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(() => formatLocalDateKey(new Date()));
+  const [showEmptyDatePools, setShowEmptyDatePools] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
@@ -143,17 +155,29 @@ export function App() {
 
   const quickInputRef = useRef<HTMLInputElement>(null);
 
+  const isDateTab = !isColleaguesWindow && activeTabId === DATE_TAB_ID;
   const isColleaguesTab = activeTabId === COLLEAGUES_TAB_ID;
 
-  // Resolve currently active single LAN peer tab (null on 'local' or 'colleagues')
+  // Resolve currently active single LAN peer tab (null on 'local', 'dates', or 'colleagues')
   const activePeer = useMemo(() => {
-    if (activeTabId === 'local' || activeTabId === COLLEAGUES_TAB_ID) return null;
+    if (
+      activeTabId === 'local' ||
+      activeTabId === DATE_TAB_ID ||
+      activeTabId === COLLEAGUES_TAB_ID
+    ) {
+      return null;
+    }
     return (settings.lan.peers ?? []).find((p) => p.id === activeTabId) ?? null;
   }, [activeTabId, settings.lan.peers]);
 
   // If the active peer was removed, cleanly fall back to default tab for this window
   useEffect(() => {
-    if (activeTabId !== 'local' && activeTabId !== COLLEAGUES_TAB_ID && !activePeer) {
+    if (
+      activeTabId !== 'local' &&
+      activeTabId !== DATE_TAB_ID &&
+      activeTabId !== COLLEAGUES_TAB_ID &&
+      !activePeer
+    ) {
       setActiveTabId(isColleaguesWindow ? COLLEAGUES_TAB_ID : 'local');
       setExpandedTaskId(null);
       setAssigneeFilter(null);
@@ -165,8 +189,19 @@ export function App() {
   const isPeerTab = activePeer !== null;
   const isPeerReadOnly = isPeerTab && !(activePeerBoard?.allow_write ?? activePeerMeta?.allowWrite ?? false);
 
+  const todayKey = useMemo(() => formatLocalDateKey(new Date(nowTick)), [nowTick]);
+  const dateSummaryMap = useMemo(() => buildDateSummaryMap(tasks), [tasks]);
+  const selectedDateStats = useMemo(
+    () => dateSummaryMap.get(selectedDate) ?? { todo: 0, done: 0, total: 0 },
+    [dateSummaryMap, selectedDate]
+  );
+
   const displayedPools = isPeerTab ? activePeerBoard?.pools ?? [] : pools;
-  const displayedTasks = isPeerTab ? activePeerBoard?.tasks ?? [] : tasks;
+  const displayedTasks = useMemo(() => {
+    if (isPeerTab) return activePeerBoard?.tasks ?? [];
+    if (isDateTab) return filterTasksForDate(tasks, selectedDate);
+    return tasks.filter((t) => shouldShowInMyTodos(t, todayKey));
+  }, [activePeerBoard?.tasks, isDateTab, isPeerTab, selectedDate, tasks, todayKey]);
   const displayedAssignees = isPeerTab ? activePeerBoard?.assignees ?? [] : assignees;
 
   // Build unified "同事待办" columns (local &assignee colleagues + connected LAN peers)
@@ -297,12 +332,15 @@ export function App() {
       if (e.key.length === 1) {
         e.preventDefault();
         wakeToActive();
+        if (!isColleaguesWindow) {
+          void api.restoreFromDesktopTray();
+        }
         setSeededChar(e.key);
       }
     };
     window.addEventListener('keydown', onGlobalKeyDown);
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
-  }, [isHidden, isPeerReadOnly, wakeToActive]);
+  }, [isColleaguesWindow, isHidden, isPeerReadOnly, wakeToActive]);
 
   const refreshBoard = useCallback(async () => {
     try {
@@ -420,6 +458,9 @@ export function App() {
         const u2 = await listen('quick-wake', () => {
           setWindowFocused(true);
           wakeToActive();
+          if (!isColleaguesWindow) {
+            void api.restoreFromDesktopTray();
+          }
           requestAnimationFrame(() => {
             quickInputRef.current?.focus();
           });
@@ -504,10 +545,14 @@ export function App() {
         await refreshPeerBoard(activePeer);
         return;
       }
-      await api.createTask(input);
+      const payload: CreateTaskInput =
+        isDateTab && selectedDate !== todayKey && input.deadline_at === undefined
+          ? { ...input, deadline_at: formatDefaultDeadlineForDate(selectedDate) }
+          : input;
+      await api.createTask(payload);
       await refreshBoard();
     },
-    [activePeer, refreshBoard, refreshPeerBoard]
+    [activePeer, isDateTab, refreshBoard, refreshPeerBoard, selectedDate, todayKey]
   );
 
   const handleUpdateTask = useCallback(
@@ -759,10 +804,21 @@ export function App() {
   const handleWakeAndFocus = useCallback(() => {
     setWindowFocused(true);
     wakeToActive();
+    if (!isColleaguesWindow) {
+      void api.restoreFromDesktopTray();
+    }
     requestAnimationFrame(() => {
       quickInputRef.current?.focus();
     });
-  }, [wakeToActive]);
+  }, [isColleaguesWindow, wakeToActive]);
+
+  const handleMinimizeToTrayDesktop = useCallback(() => {
+    setExpandedTaskId(null);
+    enterAmbientNow();
+    if (!isColleaguesWindow) {
+      void api.minimizeToDesktopTray();
+    }
+  }, [enterAmbientNow, isColleaguesWindow]);
 
   const handleQuickAddForColleague = useCallback(
     (actualAssigneeName: string) => {
@@ -874,6 +930,13 @@ export function App() {
     return map;
   }, [assigneeContext, assigneeFilter, displayedPools, displayedTasks, searchQuery]);
 
+  const visiblePools = useMemo(() => {
+    if (!isDateTab || showEmptyDatePools || searchQuery.trim().length > 0) {
+      return displayedPools;
+    }
+    return displayedPools.filter((pool) => (tasksByPool.get(pool.id)?.length ?? 0) > 0);
+  }, [displayedPools, isDateTab, searchQuery, showEmptyDatePools, tasksByPool]);
+
   const activePeerLabel = activePeer
     ? activePeer.name || activePeer.peer_display_name || activePeer.host
     : undefined;
@@ -917,6 +980,7 @@ export function App() {
           onOpenAiDrawer={() => setShowAiDrawer(true)}
           onOpenSettings={() => setShowSettings(true)}
           onPreviewAmbient={enterAmbientNow}
+          onMinimizeToTrayDesktop={handleMinimizeToTrayDesktop}
           onRequestClose={handleRequestClose}
           onLockPopover={setTopbarPopoverLocked}
         />
@@ -943,6 +1007,22 @@ export function App() {
           }
         />
 
+        {isDateTab && !isColleaguesWindow && (
+          <DateTimelineBar
+            selectedDate={selectedDate}
+            todayKey={todayKey}
+            summaryMap={dateSummaryMap}
+            selectedStats={selectedDateStats}
+            showEmptyPools={showEmptyDatePools}
+            onSelectDate={(dateKey) => {
+              setSelectedDate(dateKey);
+              setExpandedTaskId(null);
+            }}
+            onToggleShowEmptyPools={() => setShowEmptyDatePools((prev) => !prev)}
+            onLockPopover={setTopbarPopoverLocked}
+          />
+        )}
+
         <QuickCapture
           inputRef={quickInputRef}
           pools={displayedPools}
@@ -955,6 +1035,8 @@ export function App() {
           placeholderOverride={
             isColleaguesTab
               ? '给同事指派待办：输入任务 + &同事名（如 核对接口 &张三 !P0 due:18:00）'
+              : isDateTab
+              ? `录入到 ${selectedDate}${selectedDate === todayKey ? '（今天）' : ''}：支持 #分类 !优先级 @紧急度 due-`
               : undefined
           }
           onConsumedSeededChar={() => setSeededChar(null)}
@@ -1046,6 +1128,8 @@ export function App() {
                 {currentVisibleTaskCount === 0
                   ? isColleaguesTab
                     ? '暂无同事待办 · 点击指派或匹配'
+                    : isDateTab
+                    ? `${selectedDate} 暂无待办 · 点击录入`
                     : '暂无待办 · 点击录入 (Alt+Space)'
                   : isColleaguesWindow
                   ? '录入同事待办'
@@ -1078,19 +1162,35 @@ export function App() {
             }}
           >
             {!isColleaguesWindow && (
-              <button
-                type="button"
-                onClick={() => handleSelectTab('local')}
-                className="px-2 py-0.5 rounded-full whitespace-nowrap transition-colors"
-                style={
-                  activeTabId === 'local'
-                    ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
-                    : { color: 'var(--text-secondary)' }
-                }
-                title="在隐藏态直接切换至「我的待办」"
-              >
-                我的
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('local')}
+                  className="px-2 py-0.5 rounded-full whitespace-nowrap transition-colors"
+                  style={
+                    activeTabId === 'local'
+                      ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
+                      : { color: 'var(--text-secondary)' }
+                  }
+                  title="在隐藏态直接切换至「我的待办」"
+                >
+                  我的
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab(DATE_TAB_ID)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full whitespace-nowrap transition-colors"
+                  style={
+                    activeTabId === DATE_TAB_ID
+                      ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
+                      : { color: 'var(--text-secondary)' }
+                  }
+                  title={`在隐藏态直接切换至「按日期」视图（${selectedDate}）`}
+                >
+                  <CalendarDays className="w-2.5 h-2.5" />
+                  <span>日期</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1138,7 +1238,9 @@ export function App() {
                 type="button"
                 onClick={() =>
                   void handleToggleColleaguesWindow(
-                    activeTabId !== 'local' ? activeTabId : COLLEAGUES_TAB_ID
+                    activeTabId !== 'local' && activeTabId !== DATE_TAB_ID
+                      ? activeTabId
+                      : COLLEAGUES_TAB_ID
                   )
                 }
                 className="p-1 rounded-full opacity-70 hover:opacity-100"
@@ -1304,8 +1406,48 @@ export function App() {
               );
             })
           )
+        ) : isDateTab && visiblePools.length === 0 ? (
+          !isHidden ? (
+            <div
+              className="flex-1 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-3 p-6 text-center"
+              style={{
+                background: 'var(--lane-bg)',
+                borderColor: 'var(--chip-border)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <CalendarDays className="w-8 h-8 opacity-45" style={{ color: 'var(--accent)' }} />
+              <div className="space-y-1 max-w-md">
+                <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {selectedDate}
+                  {selectedDate === todayKey ? '（今天）' : ''} 暂无待办或完成记录
+                </div>
+                <p className="text-xs leading-relaxed">
+                  可左右拖动或 Ctrl+滚轮滑动上方日期滚轮、点击右侧日历选择标点日期，或直接录入一条安排到该日期的待办。
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleWakeAndFocus}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium"
+                  style={{ background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }}
+                >
+                  + 录入 {selectedDate} 待办
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmptyDatePools(true)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium"
+                  style={{ background: 'var(--btn-bg)', color: 'var(--text-primary)' }}
+                >
+                  显示全部分类栏
+                </button>
+              </div>
+            </div>
+          ) : null
         ) : (
-          displayedPools.map((pool) => (
+          visiblePools.map((pool) => (
             <Swimlane
               key={`${activeTabId}:${pool.id}`}
               pool={pool}
@@ -1342,10 +1484,7 @@ export function App() {
 
       {/* Mounted-on-demand Drawers */}
       {showAiDrawer && !isColleaguesWindow && (
-        <AiSummaryDrawer
-          onClose={() => setShowAiDrawer(false)}
-          onRefreshBoard={refreshBoard}
-        />
+        <AiSummaryDrawer onClose={() => setShowAiDrawer(false)} />
       )}
 
       {showSettings && (

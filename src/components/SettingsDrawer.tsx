@@ -43,9 +43,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
   const [deepHideOpacity, setDeepHideOpacity] = useState(settings.deep_hide_opacity);
   const [baseOpacity, setBaseOpacity] = useState(settings.base_opacity);
   const [ambientCardWidth, setAmbientCardWidth] = useState(settings.ambient_card_width);
-  const [snapshotTime, setSnapshotTime] = useState(settings.snapshot_time);
-  const [autoCleanDone, setAutoCleanDone] = useState(settings.auto_clean_done);
-  const [keepRecentHours, setKeepRecentHours] = useState(settings.keep_recent_done_hours);
   const [themeStyle, setThemeStyle] = useState<ThemeStyle>(settings.theme_style);
   const [shortcut, setShortcut] = useState(settings.global_shortcut);
   const [minColWidth, setMinColWidth] = useState(settings.min_column_width);
@@ -81,9 +78,6 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
         deep_hide_opacity: deepHideOpacity,
         base_opacity: baseOpacity,
         ambient_card_width: ambientCardWidth,
-        snapshot_time: snapshotTime,
-        auto_clean_done: autoCleanDone,
-        keep_recent_done_hours: keepRecentHours,
         theme_style: themeStyle,
         global_shortcut: shortcut.trim() || 'Alt+Space',
         min_column_width: minColWidth,
@@ -584,59 +578,11 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
             </div>
           </section>
 
-          {/* Daily Snapshot & Auto-Clean */}
+          {/* Save & Seed Controls */}
           <section
             className="space-y-2.5 pt-3"
             style={{ borderTop: '1px solid var(--chip-border)' }}
           >
-            <h3 className="font-semibold text-xs">每日定时快照与已完成清理</h3>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <div className="text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  每日自动快照时间
-                </div>
-                <input
-                  type="time"
-                  value={snapshotTime}
-                  onChange={(e) => setSnapshotTime(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg font-mono text-xs outline-none"
-                  style={{
-                    background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                  }}
-                />
-              </div>
-              <div>
-                <div className="text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  保留最近完成 (小时)
-                </div>
-                <input
-                  type="number"
-                  min={0}
-                  max={72}
-                  value={keepRecentHours}
-                  onChange={(e) => setKeepRecentHours(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 rounded-lg font-mono text-xs outline-none"
-                  style={{
-                    background: 'var(--input-bg)',
-                    border: '1px solid var(--input-border)',
-                  }}
-                />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoCleanDone}
-                onChange={(e) => setAutoCleanDone(e.target.checked)}
-              />
-              <span style={{ color: 'var(--text-secondary)' }}>
-                每日快照提交成功后自动清理已完成待办（保证桌面清爽与极低内存）
-              </span>
-            </label>
-
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
@@ -748,7 +694,7 @@ export const SettingsDrawer: React.FC<SettingsDrawerProps> = ({
           className="px-4 py-2 text-[10.5px] flex justify-between"
           style={{ borderTop: '1px solid var(--chip-border)', color: 'var(--text-muted)' }}
         >
-          <span>Bubble Todo v0.4.2 · Tauri 2 + SQLite WAL</span>
+          <span>Bubble Todo v0.5.0 · Tauri 2 + SQLite WAL</span>
           <div className="flex items-center gap-3">
             <button
               type="button"

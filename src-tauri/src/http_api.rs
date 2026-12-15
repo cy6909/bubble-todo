@@ -59,8 +59,6 @@ pub async fn start_local_http_server(
         .route("/api/settings", patch(update_settings))
         .route("/api/summary/daily", get(daily_summary))
         .route("/api/alerts/deadlines", get(deadline_alerts))
-        .route("/api/snapshots", get(list_snapshots))
-        .route("/api/snapshots/trigger", post(trigger_snapshot))
         .route("/api/lan-client/status", get(lan_client_status))
         .route("/api/lan-client/discover", get(lan_client_discover))
         .route("/api/lan-client/probe", post(lan_client_probe))
@@ -449,69 +447,6 @@ async fn deadline_alerts(
         .get_deadline_alerts(Local::now(), q.within_hours.unwrap_or(24.0))
     {
         Ok(res) => (StatusCode::OK, Json(json!(res))).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
-    }
-}
-
-#[derive(Deserialize)]
-struct SnapshotListQuery {
-    start_date: Option<String>,
-    end_date: Option<String>,
-    limit: Option<usize>,
-}
-
-async fn list_snapshots(
-    State(st): State<HttpState>,
-    Query(q): Query<SnapshotListQuery>,
-) -> impl IntoResponse {
-    match st
-        .db
-        .list_snapshots(q.start_date.as_deref(), q.end_date.as_deref(), q.limit.unwrap_or(14))
-    {
-        Ok(snaps) => (StatusCode::OK, Json(json!(snaps))).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
-    }
-}
-
-#[derive(Deserialize, Default)]
-struct TriggerSnapshotBody {
-    snapshot_date: Option<String>,
-    clean_done: Option<bool>,
-    force_overwrite: Option<bool>,
-    ai_summary: Option<String>,
-}
-
-async fn trigger_snapshot(
-    State(st): State<HttpState>,
-    Json(body): Json<TriggerSnapshotBody>,
-) -> impl IntoResponse {
-    let now = Local::now();
-    let settings = match st.db.get_settings() {
-        Ok(s) => s,
-        Err(e) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response();
-        }
-    };
-    let date = body
-        .snapshot_date
-        .unwrap_or_else(|| now.format("%Y-%m-%d").to_string());
-    let clean = body.clean_done.unwrap_or(settings.auto_clean_done);
-    let force = body.force_overwrite.unwrap_or(true);
-
-    match st
-        .db
-        .take_snapshot(&date, clean, settings.keep_recent_done_hours, force, now)
-    {
-        Ok(mut res) => {
-            if let Some(summary) = body.ai_summary {
-                if !summary.trim().is_empty() {
-                    let _ = st.db.update_snapshot_ai_summary(&date, summary.trim());
-                    res.snapshot.ai_summary = summary.trim().to_string();
-                }
-            }
-            st.notify_ui("mcp_snapshot_triggered");
-            (StatusCode::OK, Json(json!(res))).into_response()
-        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
     }
 }

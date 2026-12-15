@@ -1,16 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Camera,
   Check,
   Copy,
-  History,
   Plug,
   Sparkles,
   X,
 } from 'lucide-react';
 import type {
-  DailySnapshot,
   DailySummaryContext,
   DeadlineAlertsResult,
   RuntimeInfo,
@@ -19,41 +16,33 @@ import { api } from '../lib/api';
 
 interface AiSummaryDrawerProps {
   onClose: () => void;
-  onRefreshBoard: () => Promise<void>;
 }
 
-type TabKey = 'summary' | 'snapshots' | 'mcp';
+type TabKey = 'summary' | 'mcp';
 
 /**
- * Mounted-on-demand drawer for AI daily summary context, deadline alerts,
- * historical daily snapshots, manual snapshot trigger, and MCP integration config.
+ * Mounted-on-demand drawer for AI daily summary context, deadline alerts, and MCP integration config.
  */
 export const AiSummaryDrawer: React.FC<AiSummaryDrawerProps> = ({
   onClose,
-  onRefreshBoard,
 }) => {
   const [tab, setTab] = useState<TabKey>('summary');
   const [summary, setSummary] = useState<DailySummaryContext | null>(null);
   const [alerts, setAlerts] = useState<DeadlineAlertsResult | null>(null);
-  const [snapshots, setSnapshots] = useState<DailySnapshot[]>([]);
   const [runtime, setRuntime] = useState<RuntimeInfo | null>(null);
-  const [cleanOnTrigger, setCleanOnTrigger] = useState(true);
-  const [triggerMsg, setTriggerMsg] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [s, a, snaps, rt] = await Promise.all([
+      const [s, a, rt] = await Promise.all([
         api.getDailySummaryContext(),
         api.getDeadlineAlerts(24),
-        api.listSnapshots(14),
         api.getRuntimeInfo(),
       ]);
       setSummary(s);
       setAlerts(a);
-      setSnapshots(snaps);
       setRuntime(rt);
     } finally {
       setLoading(false);
@@ -77,18 +66,6 @@ export const AiSummaryDrawer: React.FC<AiSummaryDrawerProps> = ({
     } catch {
       // ignore clipboard error
     }
-  };
-
-  const handleManualSnapshot = async () => {
-    setTriggerMsg(null);
-    const res = await api.triggerSnapshotNow({
-      cleanDone: cleanOnTrigger,
-      forceOverwrite: true,
-    });
-    setTriggerMsg(
-      `已归档 ${res.snapshot.snapshot_date}（总 ${res.snapshot.total_count} / 完成 ${res.snapshot.completed_count} / 清理已完成 ${res.cleaned_done_count} 条）`
-    );
-    await Promise.all([loadData(), onRefreshBoard()]);
   };
 
   const stdioConfigJson = JSON.stringify(
@@ -141,7 +118,7 @@ export const AiSummaryDrawer: React.FC<AiSummaryDrawerProps> = ({
         >
           <div className="flex items-center gap-2 font-semibold text-sm">
             <Sparkles className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <span>AI 助手 · 快照与 MCP</span>
+            <span>AI 助手 · 小结与 MCP</span>
           </div>
           <button
             type="button"
@@ -158,7 +135,6 @@ export const AiSummaryDrawer: React.FC<AiSummaryDrawerProps> = ({
           {(
             [
               ['summary', '今日小结 & 告警', Sparkles],
-              ['snapshots', '历史快照', History],
               ['mcp', 'MCP 接入', Plug],
             ] as const
           ).map(([key, label, Icon]) => (
@@ -283,67 +259,6 @@ export const AiSummaryDrawer: React.FC<AiSummaryDrawerProps> = ({
                 </div>
               </div>
             </>
-          ) : tab === 'snapshots' ? (
-            <>
-              <div
-                className="p-3 rounded-xl space-y-2"
-                style={{ background: 'var(--btn-bg)', border: '1px solid var(--chip-border)' }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">手动触发今日快照</span>
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer text-[11px]">
-                    <input
-                      type="checkbox"
-                      checked={cleanOnTrigger}
-                      onChange={(e) => setCleanOnTrigger(e.target.checked)}
-                    />
-                    <span>提交后清理已完成</span>
-                  </label>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleManualSnapshot()}
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg font-semibold text-white"
-                  style={{ background: 'var(--accent)' }}
-                >
-                  <Camera className="w-3.5 h-3.5" />
-                  <span>立即归档当前状态</span>
-                </button>
-                {triggerMsg && (
-                  <div className="text-[11px]" style={{ color: 'var(--success)' }}>
-                    {triggerMsg}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                {snapshots.length === 0 ? (
-                  <div className="py-8 text-center" style={{ color: 'var(--text-muted)' }}>
-                    尚无历史快照，每日定时或点击上方按钮即可生成
-                  </div>
-                ) : (
-                  snapshots.map((snap) => (
-                    <div
-                      key={snap.id}
-                      className="p-2.5 rounded-xl space-y-1"
-                      style={{ background: 'var(--btn-bg)', border: '1px solid var(--chip-border)' }}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-semibold">{snap.snapshot_date}</span>
-                        <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                          总 {snap.total_count} · 完成 {snap.completed_count} · 逾期 {snap.overdue_count}
-                        </span>
-                      </div>
-                      {snap.ai_summary && (
-                        <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                          {snap.ai_summary}
-                        </p>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </>
           ) : (
             <>
               <div
@@ -359,9 +274,8 @@ export const AiSummaryDrawer: React.FC<AiSummaryDrawerProps> = ({
                   <code className="font-mono break-all">{runtime?.db_path}</code>
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
-                  支持 9 个 MCP Tools：list_tasks / create_task / update_task / complete_task /
-                  get_daily_summary_context / get_deadline_alerts / get_daily_snapshots /
-                  trigger_snapshot_now / manage_pools
+                  支持 7 个 MCP Tools：list_tasks（支持 date 按日查含已完成） / create_task / update_task /
+                  complete_task / get_daily_summary_context / get_deadline_alerts / manage_pools
                 </div>
               </div>
 

@@ -4,7 +4,7 @@
   <a href="./README.md">简体中文</a> | <strong>English</strong>
 </p>
 
-> An **ultra-low-memory, leak-free, minimalist floating desktop sticky-note & todo app** for Windows with horizontal auto-pooled swimlanes, dynamic bubble-score elevation, configurable multi-stage countdown light pulses, atomic daily snapshots, and a native **pure-Rust MCP Server (`stdio` & `Streamable HTTP`)** for seamless AI assistant integration.
+> An **ultra-low-memory, leak-free, minimalist floating desktop sticky-note & todo app** for Windows with horizontal auto-pooled swimlanes, a date-wheel & dot-calendar timeline retaining completed history, dynamic bubble-score elevation, configurable multi-stage countdown light pulses, and a native **pure-Rust MCP Server (`stdio` & `Streamable HTTP`)** for seamless AI assistant integration.
 
 Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQLite (WAL)**.
 
@@ -12,10 +12,11 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 ## Key Features
 
-- **Frameless Always-on-Top, Flexible Close Behavior & System Tray Quick Controls**
+- **Frameless Always-on-Top, Minimize-to-Tray with Desktop Todos Visible & Tray Controls**
   - One-click Always-on-Top pin, 8-direction free edge/corner resizing with persisted window bounds, global wake hotkey (`Alt + Space`, customizable), and Windows Named Mutex single-instance protection (re-launching wakes the existing window instead of spawning duplicates).
+  - **Minimize to System Tray while Keeping Desktop Todos (`v0.5.0`)**: Clicking the yellow Minimize button, OS minimize (`Win+Down`), or selecting **"Minimize to Tray (Keep Desktop Todos)"** in the tray menu hides the taskbar button (`skip_taskbar`) and collapses the chrome shell while **keeping your floating todo cards visible on the desktop**. Waking via `Alt + Space`, clicking the tray icon, clicking `+ Capture`, or typing immediately restores the shell and taskbar button.
   - **Close vs. Minimize to Tray**: Clicking Close or pressing `Alt + F4` lets you choose between **Minimize to System Tray** or **Quit Completely** (prompts by default with a *"Remember my choice"* checkbox, changeable anytime in Settings or the tray menu).
-  - **Right-Click System Tray Menu**: Quickly toggle **Launch on Windows Startup** (native `HKCU\...\Run` registry sync), **Always on Top**, **Countdown Visual Pulses**, switch **Light / Dark Theme**, configure **Window Close Behavior**, enter Ambient Mode, trigger a Daily Snapshot, or open Settings right from the tray icon.
+  - **Right-Click System Tray Menu**: Quickly toggle **Launch on Windows Startup** (native `HKCU\...\Run` registry sync), **Always on Top**, **Countdown Visual Pulses**, **Detached Colleagues Note**, switch **Light / Dark Theme**, configure **Window Close Behavior**, minimize to tray keeping desktop todos, or open Settings right from the tray icon.
   - **3-Tier Visibility (`Active` ↔ `Ambient` ↔ `Deep-Hidden`)**:
     - **Strict Focus-Aware Auto-Hide**: Never auto-hides while the window is focused and the quick-capture input holds an active caret. Switching to any other Windows app (native `WindowEvent::Focused(false)`) or moving the pointer away reliably starts the auto-hide countdown (default `5s`, configurable `3s–60s`).
     - **Distraction-Free Ambient Mode & Resizable Compact Width**: Automatically hides the top bar, input shell, and column chrome while leaving compact floating swimlanes (`230px` default; drag any column's right edge or adjust in Settings from `160px–460px`, persisted) plus an always-present draggable `+ Capture` pill so you never lose your entry point even with 0 tasks. Hovering, dragging, or checking cards stays in Ambient Mode; only pressing the hotkey, typing, or clicking the pill wakes Active Mode.
@@ -30,9 +31,13 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 - **Horizontal Auto-Pooled Swimlanes, `#` / `!` / `@` / `&` Autocomplete & Auto-Create Categories / Assignees**
   - Ships with `Work`, `Dev/Troubleshooting`, `Personal`, and `Inbox` pools (fully customizable colors, `match_tags`, and `match_keywords`), drag-and-drop cross-lane transfer (locks `manual_pool = 1`), and inline card expansion for editing Markdown notes and all task properties without blocking adjacent lanes.
   - Typing `#`, `!`, `@`, or `&` in Quick Capture pops up a keyboard-navigable dropdown (`↑`/`↓` + `Enter`/`Tab`). Submitting an unmatched `#NewCategory` creates a new dedicated swimlane automatically; `&Assignee` (or `owner:Name`) assigns a task owner (defaults to `"自己"` / self), auto-creates unknown assignees on submit, and unlocks a compact 1-click **Assignee Filter Strip** whenever 2+ assignees exist on the board.
-- **Built-in "Colleagues" Sticky-Note Tab, Ambient Switcher & Detached Floating Colleagues Window (v0.4.0)**
+- **New Date Tab (`按日期`): Timeline Dial Wheel + Dot Calendar & Full Completed History (`v0.5.0`)**
+  - **Horizontal Date Wheel Scroller**: Next to **My Todos**, a persistent **By Date (`按日期`)** tab displays a smooth horizontal timeline wheel supporting **left-mouse drag scrolling** AND **`Ctrl + Mouse Wheel`** scrolling (without triggering browser zoom). Click any date to inspect all tasks for that day, **including previously completed (`done`) items**.
+  - **Dot Indicators & Adjacent Month Calendar (`日历表`)**: Both the date dial and the popover month calendar mark any date that has active or completed tasks with a crisp dot indicator, making it effortless to browse history or jump directly to any month/day.
+  - **Permanent Completed History (Replaces Daily Snapshots)**: Starting in `v0.5.0`, the legacy daily snapshot / auto-purge pipeline has been removed because completed tasks stay permanently organized under the Date Tab (with automatic one-time migration restoring any older snapshot-archived completed tasks back into the live database).
+- **Built-in "Colleagues" Sticky-Note Tab, Ambient Switcher & Detached Floating Colleagues Window**
   - **Unified Colleagues Sticky-Note Page**: Right next to **My Todos** (`我的待办`), a permanent **Colleagues** (`同事待办`) page organizes both local tasks delegated via `&Assignee` (1 horizontal column per colleague with drag-to-reassign and `+` quick assign) AND live embedded columns from connected LAN colleagues.
-  - **Ambient-Mode Quick Tab Switcher**: Even in Hidden / Deep-Hidden Mode, a compact floating switcher beside the `+ Capture` pill lets you flip between `My Todos`, `Colleagues`, and connected LAN peer tabs without breaking out of Ambient Mode.
+  - **Ambient-Mode Quick Tab Switcher**: Even in Hidden / Deep-Hidden Mode, a compact floating switcher beside the `+ Capture` pill lets you flip between `My Todos`, `Dates`, `Colleagues`, and connected LAN peer tabs without breaking out of Ambient Mode.
   - **Detached Floating Colleagues Sticky-Note Window**: Click **Pop-out Colleagues Note** (`独立同事便签`) or toggle it from the right-click system tray menu to spawn a second independent floating sticky-note window side-by-side on your desktop — sharing the **exact same Always-on-Top, 8-edge persisted resizing, independent `Active ↔ Ambient ↔ Deep-Hidden` visibility, multi-stage countdown visual pulses (`orbit` / `breathe` + live second countdown + deep-hidden lift), and `ICoreWebView2_19` low-memory governance**.
 - **LAN Colleague Matching, Renameable Multi-Tab Workspace & Display-Only Assignee Aliases**
   - Built-in isolated LAN peer service (TCP `17892` + UDP broadcast discovery `17893`, separate from loopback MCP port `17890`) secured by a 6-digit pair code and explicit **Read-Only vs. Collaborative Read/Write** permission toggle, with both automatic subnet discovery and manual `IP:Port` pairing.
@@ -45,10 +50,9 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
   - Choose between two gentle, non-intrusive pure-GPU effects — **Orbiting Rim Glow (`orbit`)** or **Soft Breathing Light (`breathe`)** — firing briefly (`~2.8s`) only on schedule ticks (zero frame overhead when idle), with live second-level countdowns in the final 5 minutes and one-click preview in Settings.
 - **Dual Themes via CSS Variables (Zero Remount Overhead)**
   - Default **Pastel Bubble** light theme and one-click **Warm Dusk** dark theme.
-- **Atomic Daily Snapshots, Safe Auto-Clean & Ultra-Low Memory Governance**
-  - Automatically archives all pools, tasks, notes, and statistics into `daily_snapshots` at a configured daily time (default `23:55`, with automatic missed-day catch-up if the PC was off), then transactionally cleans completed tasks from the active board (optional recent-hours retention).
-  - SQLite WAL + periodic `wal_checkpoint(PASSIVE)` + unified Rust scheduler + Windows native `ICoreWebView2_19` Low Memory Target Level & `EmptyWorkingSet`.
-- **Native AI / MCP Server (9 Standard Tools · Live Sync + Offline Fallback)**
+- **Durable SQLite WAL Storage & Ultra-Low Memory Governance**
+  - SQLite WAL + periodic `wal_checkpoint(PASSIVE/TRUNCATE)` + unified Rust scheduler + Windows native `ICoreWebView2_19` Low Memory Target Level & `EmptyWorkingSet`.
+- **Native AI / MCP Server (7 Standard Tools · Live Sync + Offline Fallback)**
   - Includes a standalone pure-Rust `bubble-todo-mcp.exe` supporting both **`stdio`** and **`Streamable HTTP`**. Updates appear live on your desktop when the app is running (`http://127.0.0.1:17890`), and transparently fall back to SQLite WAL when the desktop app is closed.
 
 ---
@@ -57,7 +61,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 Download the latest release from [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest):
 
-1. **Recommended — Installer (`BubbleTodo-0.4.2-x64-setup.exe`)**
+1. **Recommended — Installer (`BubbleTodo-0.5.0-x64-setup.exe`)**
    - Per-user installation (no administrator privileges required), installs to `%LOCALAPPDATA%\BubbleTodo\`.
    - Installs **both** the desktop app (`bubble-todo.exe`) and the MCP server (`bubble-todo-mcp.exe`), plus Start Menu and Desktop shortcuts.
 2. **Portable Binaries**: Download `bubble-todo.exe` and `bubble-todo-mcp.exe` directly into any folder and run immediately.
@@ -150,7 +154,7 @@ AI Client (Claude Desktop / Cursor / Antigravity / Windsurf / Cline / Custom Age
   ```
   Both the desktop app and `bubble-todo-mcp.exe` automatically resolve the same WAL database path.
 
-> **Tip**: Inside the desktop app, click **AI Assistant (✨) → MCP** in the top bar to view the live API URL, resolved database path, and one-click copyable JSON snippets.
+> **Tip**: Inside the desktop app, click **AI Summary (✨) → MCP** in the top bar to view the live API URL, resolved database path, and one-click copyable JSON snippets.
 
 ---
 
@@ -172,7 +176,7 @@ Edit `%APPDATA%\Claude\claude_desktop_config.json`:
 }
 ```
 
-Restart Claude Desktop and verify the 9 `bubble-todo` tools appear in your tools menu.
+Restart Claude Desktop and verify the 7 `bubble-todo` tools appear in your tools menu.
 
 #### 2. Cursor
 Add to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (workspace):
@@ -248,18 +252,16 @@ Endpoints exposed:
 
 ---
 
-### Complete Reference of All 9 MCP Tools
+### Complete Reference of All 7 MCP Tools
 
 | Tool Name | Purpose | Key Arguments |
 | --- | --- | --- |
-| `list_tasks` | Query active/completed tasks sorted by Bubble Score | `status` (`todo`/`done`/`all`), `pool_id`, `tag`, `priority`, `urgency`, `assignee`, `overdue_only`, `query` |
+| `list_tasks` | Query active/completed tasks sorted by Bubble Score (supports `date` history filtering) | `status` (`todo`/`done`/`all`), `date` (`YYYY-MM-DD`), `pool_id`, `tag`, `priority`, `urgency`, `assignee`, `overdue_only`, `query` |
 | `create_task` | Create a new task with auto-pooling, auto-assignee, and live UI bubble elevation | `title` *(required)*, `description`, `priority`, `urgency`, `assignee` *(default `"自己"`)*, `tags`, `pool_id`, `manual_pool`, `deadline_at` (ISO-8601), `remind_before_minutes` |
 | `update_task` | Partially update title, Markdown notes, assignee, priority, deadline, or pool | `id` *(required)*, `title`, `description`, `status`, `priority`, `urgency`, `assignee`, `tags`, `pool_id`, `manual_pool`, `deadline_at` (`null` clears) |
 | `complete_task` | Mark a task done (fade & sink) or reopen it | `id` *(required)*, `completed` (`true`/`false`) |
 | `get_daily_summary_context` | Fetch today's completed, newly created, due-today, overdue, stalled high-priority tasks & pool stats | *(none)* |
 | `get_deadline_alerts` | List overdue and upcoming tasks within the next N hours | `within_hours` *(default `24`)* |
-| `get_daily_snapshots` | Retrieve historical daily snapshots for weekly reviews & trend analysis | `start_date` (`YYYY-MM-DD`), `end_date`, `limit` (`1–365`, default `14`) |
-| `trigger_snapshot_now` | Manually archive today's snapshot, optionally clean done tasks and save `ai_summary` | `snapshot_date`, `clean_done`, `force_overwrite`, `ai_summary` |
 | `manage_pools` | List, create, update, or delete horizontal swimlanes & routing rules | `action` (`list`/`create`/`update`/`delete`), `id`, `name`, `color`, `match_tags`, `match_keywords`, `sort_order` |
 
 ---
@@ -272,17 +274,17 @@ Once connected, talk to your AI assistant naturally:
    > *"Extract all action items from these meeting notes into Bubble Todo. Set anything due before 6 PM today as P0 high urgency with deadlines, and tag them for Work or Dev."*
    > *Calls `create_task` — cards bubble straight onto your desktop in real time.*
 
-2. **End-of-day summary saved permanently to today's snapshot**
-   > *"Check my Bubble Todo progress today, write a concise daily recap plus top 3 priorities for tomorrow, and store that recap in today's snapshot."*
-   > *Calls `get_daily_summary_context` + `get_deadline_alerts`, then writes back via `trigger_snapshot_now(ai_summary=...)`.*
+2. **Generate an end-of-day review & tomorrow's focus list**
+   > *"Check my Bubble Todo progress today, write a concise daily recap plus top 3 priorities for tomorrow."*
+   > *Calls `get_daily_summary_context` + `get_deadline_alerts`.*
 
 3. **Deadline risk sweep & smart rescheduling**
    > *"Check all Bubble Todo items overdue or due within the next 4 hours. Reschedule P2/P3 items that can wait to tomorrow at 10:00 AM with a brief note."*
    > *Calls `get_deadline_alerts(within_hours=4)` and `update_task`.*
 
-4. **Weekly retrospective & bottleneck detection**
-   > *"Pull my Bubble Todo daily snapshots from the last 7 days, summarize everything shipped this week, and point out tasks that kept slipping."*
-   > *Calls `get_daily_snapshots(limit=7)`.*
+4. **Weekly review by querying dated task & completion history**
+   > *"Inspect my Bubble Todo completed and pending items across each day of this week, summarize what shipped, and flag tasks that slipped."*
+   > *Calls `list_tasks(date="YYYY-MM-DD", status="all")` across each day.*
 
 5. **Create & automate swimlanes**
    > *"Create a new `Learning` pool in Bubble Todo with color `#9B8EC7` that auto-matches tags `learning, reading` and keywords `course, book, notes`."*
@@ -304,6 +306,7 @@ bubble-todo/
 │   ├── lib/dueParser.ts            # Inline syntax (# / ! / @ / & / due: / due-) & autocomplete detector
 │   ├── lib/assignee.ts             # Perspective-aware & display-only assignee alias resolver
 │   ├── lib/colleagues.ts           # Unified Colleagues board builder (local &assignee columns + LAN peers)
+│   ├── lib/dateView.ts             # Date-wheel/calendar aggregation & historical done retention
 │   ├── lib/bubble.ts               # Bubble Score ranking & tiered opacity mapping
 │   ├── lib/reminderPulse.ts        # Multi-stage countdown pulse schedule evaluator
 │   ├── hooks/useIdleAmbient.ts     # Focus-aware 3-tier visibility state machine
@@ -312,7 +315,7 @@ bubble-todo/
 └── src-tauri/                      # Rust Cargo Workspace
     ├── src/                        # Tauri 2 shell, single-instance mutex, system tray, local HTTP API, LAN discovery & peer server (lan.rs)
     └── crates/
-        ├── core/                   # bubble-todo-core: SQLite (WAL), auto-pooling, scoring, snapshots & cleanup
+        ├── core/                   # bubble-todo-core: SQLite (WAL), auto-pooling, date filtering & scoring
         └── mcp/                    # bubble-todo-mcp: standalone Rust MCP Server (stdio / Streamable HTTP)
 ```
 

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use bubble_todo_core::{
     AppSettings, Assignee, BoardState, CreateAssigneeInput, CreatePoolInput, CreateTaskInput,
-    DailySnapshot, DailySummaryContext, Database, DeadlineAlertsResult, Pool, SnapshotTriggerResult,
-    TaskFilter, TaskWithScore, UpdatePoolInput, UpdateSettingsInput, UpdateTaskInput,
+    DailySummaryContext, Database, DeadlineAlertsResult, Pool, TaskFilter, TaskWithScore,
+    UpdatePoolInput, UpdateSettingsInput, UpdateTaskInput,
 };
 use chrono::{Duration, Local};
 use serde::Serialize;
@@ -343,6 +343,42 @@ pub fn save_window_bounds(
     Ok(())
 }
 
+/// Minimize into System Tray (hide from Windows taskbar) while keeping the desktop todo bubbles visible!
+#[tauri::command]
+pub fn minimize_to_desktop_tray(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<(), String> {
+    if matches!(window.is_minimized(), Ok(true)) {
+        let _ = window.unminimize();
+    }
+    if window.label() == "main" {
+        let _ = window.set_skip_taskbar(true);
+    }
+    let _ = window.show();
+    let _ = app.emit_to(
+        window.label(),
+        "enter-ambient",
+        serde_json::json!({ "from_minimize": true }),
+    );
+    Ok(())
+}
+
+/// Restore taskbar button & focus when returning from Tray-Minimized Desktop Mode to Active Mode.
+#[tauri::command]
+pub fn restore_from_desktop_tray(window: tauri::WebviewWindow) -> Result<(), String> {
+    apply_windows_low_memory(&window, false);
+    if window.label() == "main" {
+        let _ = window.set_skip_taskbar(false);
+    }
+    if matches!(window.is_minimized(), Ok(true)) {
+        let _ = window.unminimize();
+    }
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn open_colleagues_window(
     app: AppHandle,
@@ -397,66 +433,6 @@ pub fn get_deadline_alerts(
     state
         .db
         .get_deadline_alerts(Local::now(), within_hours.unwrap_or(24.0))
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn list_snapshots(
-    state: State<'_, AppState>,
-    start_date: Option<String>,
-    end_date: Option<String>,
-    limit: Option<usize>,
-) -> Result<Vec<DailySnapshot>, String> {
-    state
-        .db
-        .list_snapshots(
-            start_date.as_deref(),
-            end_date.as_deref(),
-            limit.unwrap_or(14),
-        )
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn trigger_snapshot_now(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    clean_done: Option<bool>,
-    snapshot_date: Option<String>,
-    force_overwrite: Option<bool>,
-    ai_summary: Option<String>,
-) -> Result<SnapshotTriggerResult, String> {
-    let now = Local::now();
-    let settings = state.db.get_settings().map_err(|e| e.to_string())?;
-    let date = snapshot_date.unwrap_or_else(|| now.format("%Y-%m-%d").to_string());
-    let clean = clean_done.unwrap_or(settings.auto_clean_done);
-    let force = force_overwrite.unwrap_or(true);
-
-    let mut res = state
-        .db
-        .take_snapshot(&date, clean, settings.keep_recent_done_hours, force, now)
-        .map_err(|e| e.to_string())?;
-
-    if let Some(summary) = ai_summary {
-        if !summary.trim().is_empty() {
-            let _ = state.db.update_snapshot_ai_summary(&date, summary.trim());
-            res.snapshot.ai_summary = summary.trim().to_string();
-        }
-    }
-
-    emit_board_updated(&app, "snapshot_triggered");
-    Ok(res)
-}
-
-#[tauri::command]
-pub fn update_snapshot_ai_summary(
-    state: State<'_, AppState>,
-    snapshot_date: String,
-    ai_summary: String,
-) -> Result<(), String> {
-    state
-        .db
-        .update_snapshot_ai_summary(&snapshot_date, &ai_summary)
         .map_err(|e| e.to_string())
 }
 

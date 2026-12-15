@@ -294,8 +294,23 @@ mod tests {
         assert_eq!(final_tasks.len(), 1);
         assert_eq!(final_tasks[0].task.id, t_todo.task.id);
 
+        // Should include migrated snapshot restore + date filter test below
         let history = db.list_snapshots(Some("2026-12-08"), Some("2026-12-09"), 10).unwrap();
         assert_eq!(history.len(), 2);
+
+        // Date filter should match created_at / completed_at / deadline_at in local YYYY-MM-DD
+        let today_str = now.format("%Y-%m-%d").to_string();
+        let today_list = db
+            .list_tasks(
+                &TaskFilter {
+                    date: Some(today_str),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        assert_eq!(today_list.len(), 1);
+        assert_eq!(today_list[0].task.id, t_todo.task.id);
     }
 
     #[test]

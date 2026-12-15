@@ -295,6 +295,81 @@ impl Database {
             )?;
         }
 
+        // One-time idempotent migration for v0.5.0+:
+        // Since the snapshot feature is replaced by the persistent Date Tab (keeping all completed tasks),
+        // restore any previously snapshot-cleaned tasks from `daily_snapshots` back into `tasks` so no history is lost.
+        Self::migrate_restore_snapshot_tasks_conn(&conn)?;
+
+        Ok(())
+    }
+
+    fn migrate_restore_snapshot_tasks_conn(conn: &Connection) -> CoreResult<()> {
+        let already: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM app_settings WHERE key = 'migrated_restore_snapshots_v050'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if already.is_some() {
+            return Ok(());
+        }
+
+        let payloads: Vec<String> = {
+            let mut stmt = conn.prepare(
+                "SELECT payload_json FROM daily_snapshots ORDER BY snapshot_date ASC",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+
+        for raw in payloads {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            let Some(arr) = v.get("tasks").and_then(|t| t.as_array()) else {
+                continue;
+            };
+            for item in arr {
+                let Ok(t) = serde_json::from_value::<Task>(item.clone()) else {
+                    continue;
+                };
+                let assignee = if t.assignee.trim().is_empty() {
+                    DEFAULT_ASSIGNEE.to_string()
+                } else {
+                    t.assignee.clone()
+                };
+                let _ = Self::ensure_assignee_conn(conn, Some(&assignee));
+                let _ = conn.execute(
+                    "INSERT OR IGNORE INTO tasks (
+                        id, title, description, status, priority, urgency, tags_json, pool_id,
+                        manual_pool, deadline_at, remind_before_minutes, completed_at, created_at, updated_at, assignee
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    params![
+                        t.id,
+                        t.title,
+                        t.description,
+                        t.status,
+                        t.priority,
+                        t.urgency,
+                        serde_json::to_string(&t.tags).unwrap_or_else(|_| "[]".into()),
+                        t.pool_id,
+                        if t.manual_pool { 1 } else { 0 },
+                        t.deadline_at,
+                        t.remind_before_minutes,
+                        t.completed_at,
+                        t.created_at,
+                        t.updated_at,
+                        assignee
+                    ],
+                );
+            }
+        }
+
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value_json) VALUES ('migrated_restore_snapshots_v050', 'true')",
+            [],
+        )?;
         Ok(())
     }
 
@@ -667,6 +742,26 @@ impl Database {
                 }
                 if filter.overdue_only == Some(true) && !ts.is_overdue {
                     return false;
+                }
+                if let Some(ref target_date) = filter.date {
+                    let d = target_date.trim();
+                    if !d.is_empty() {
+                        let matches_local_date = |iso_opt: Option<&str>| -> bool {
+                            let Some(raw_iso) = iso_opt else {
+                                return false;
+                            };
+                            if let Some(dt) = crate::scoring::parse_deadline(raw_iso) {
+                                return dt.with_timezone(&Local).format("%Y-%m-%d").to_string() == d;
+                            }
+                            raw_iso.starts_with(d)
+                        };
+                        let matched = matches_local_date(ts.task.deadline_at.as_deref())
+                            || matches_local_date(ts.task.completed_at.as_deref())
+                            || matches_local_date(Some(ts.task.created_at.as_str()));
+                        if !matched {
+                            return false;
+                        }
+                    }
                 }
                 if let Some(ref q) = filter.query {
                     let q_lc = q.trim().to_lowercase();

@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "bubble-todo"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "axum",
  "bubble-todo-core",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "bubble-todo-core"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "bubble-todo-mcp"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "axum",
  "bubble-todo-core",

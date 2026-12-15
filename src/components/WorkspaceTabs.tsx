@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  CalendarDays,
   Check,
   Edit2,
   ExternalLink,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { LanPeerTab } from '../types';
 import { COLLEAGUES_TAB_ID } from '../lib/colleagues';
+import { DATE_TAB_ID } from '../lib/dateView';
 
 export interface PeerConnectionMeta {
   online: boolean;
@@ -25,7 +27,7 @@ export interface PeerConnectionMeta {
 interface WorkspaceTabsProps {
   windowMode?: 'main' | 'colleagues';
   peers: LanPeerTab[];
-  activeTabId: string; // 'local' | 'colleagues' | peer.id
+  activeTabId: string; // 'local' | 'dates' | 'colleagues' | peer.id
   colleaguesTodoCount: number;
   colleaguesWindowOpen?: boolean;
   peerMetaMap: Record<string, PeerConnectionMeta>;
@@ -79,28 +81,53 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
       className="flex items-center gap-1.5 px-3.5 pb-1.5 overflow-x-auto select-none"
       style={{ borderBottom: '1px solid var(--chip-border)' }}
     >
-      {/* Home Tab: Local Board (main window only) */}
+      {/* Home Tab & Date Tab (main window only) */}
       {!isColleaguesWindow && (
-        <button
-          type="button"
-          onClick={() => onSelectTab('local')}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all"
-          style={
-            activeTabId === 'local'
-              ? {
-                  background: 'var(--btn-active-bg)',
-                  color: 'var(--btn-active-text)',
-                  border: '1px solid var(--accent)',
-                }
-              : {
-                  background: 'var(--btn-bg)',
-                  color: 'var(--text-secondary)',
-                  border: '1px solid transparent',
-                }
-          }
-        >
-          <span>我的待办</span>
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={() => onSelectTab('local')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all"
+            style={
+              activeTabId === 'local'
+                ? {
+                    background: 'var(--btn-active-bg)',
+                    color: 'var(--btn-active-text)',
+                    border: '1px solid var(--accent)',
+                  }
+                : {
+                    background: 'var(--btn-bg)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid transparent',
+                  }
+            }
+          >
+            <span>我的待办</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onSelectTab(DATE_TAB_ID)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all"
+            style={
+              activeTabId === DATE_TAB_ID
+                ? {
+                    background: 'var(--btn-active-bg)',
+                    color: 'var(--btn-active-text)',
+                    border: '1px solid var(--accent)',
+                  }
+                : {
+                    background: 'var(--btn-bg)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid transparent',
+                  }
+            }
+            title="按日期滑轮与日历查看全部待办（含往日已完成任务）"
+          >
+            <CalendarDays className="w-3 h-3 shrink-0" />
+            <span>按日期</span>
+          </button>
+        </>
       )}
 
       {/* Permanent Built-in Colleagues Sticky-Note Tab (Local &assignee columns + LAN peers unified) */}

@@ -132,6 +132,7 @@ pub struct TaskFilter {
     pub priority: Option<String>,
     pub urgency: Option<String>,
     pub overdue_only: Option<bool>,
+    pub date: Option<String>, // "YYYY-MM-DD" (matches deadline, completed, or created local date)
     pub query: Option<String>,
 }
 

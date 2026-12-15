@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import type { AppSettings, ThemeStyle } from '../types';
-import { isTauriRuntime } from '../lib/api';
 
 interface TopBarProps {
   settings: AppSettings;
@@ -25,6 +24,7 @@ interface TopBarProps {
   onOpenAiDrawer: () => void;
   onOpenSettings: () => void;
   onPreviewAmbient: () => void;
+  onMinimizeToTrayDesktop: () => void;
   onRequestClose: () => void;
   onLockPopover: (locked: boolean) => void;
 }
@@ -41,6 +41,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAiDrawer,
   onOpenSettings,
   onPreviewAmbient,
+  onMinimizeToTrayDesktop,
   onRequestClose,
   onLockPopover,
 }) => {
@@ -70,14 +71,10 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const isPastel = settings.theme_style === 'pastel-bubble';
 
-  const handleMinimize = async () => {
-    if (!isTauriRuntime()) return;
-    try {
-      const { getCurrentWindow } = await import('@tauri-apps/api/window');
-      await getCurrentWindow().minimize();
-    } catch {
-      // ignore
-    }
+  const handleMinimize = () => {
+    setShowOpacity(false);
+    onLockPopover(false);
+    onMinimizeToTrayDesktop();
   };
 
   const isColleaguesWindow = windowMode === 'colleagues';
@@ -116,7 +113,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={handleMinimize}
-            title="最小化"
+            title="最小化到系统托盘（桌面保留悬浮待办）"
             className="w-3 h-3 rounded-full transition-transform hover:scale-110"
             style={{ background: '#F0BC63' }}
           />
@@ -252,10 +249,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onOpenAiDrawer}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors"
             style={{ background: 'var(--btn-bg)', color: 'var(--text-primary)' }}
-            title="AI 每日小结、临期告警与历史快照回溯"
+            title="AI 每日工作小结、临期告警与 MCP 接入"
           >
             <Sparkles className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-            <span>AI 总结</span>
+            <span>AI 小结</span>
           </button>
         )}
 

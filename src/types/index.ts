@@ -236,23 +236,6 @@ export interface UpdatePoolInput {
   sort_order?: number;
 }
 
-export interface DailySnapshot {
-  id: string;
-  snapshot_date: string;
-  total_count: number;
-  completed_count: number;
-  overdue_count: number;
-  payload_json: string;
-  ai_summary: string;
-  created_at: string;
-}
-
-export interface SnapshotTriggerResult {
-  snapshot: DailySnapshot;
-  created: boolean;
-  cleaned_done_count: number;
-}
-
 export interface PoolSummaryStat {
   pool_id: string;
   pool_name: string;
