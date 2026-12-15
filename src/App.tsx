@@ -144,6 +144,7 @@ export function App() {
   const [showCloseDialog, setShowCloseDialog] = useState(false);
   const [inputLocked, setInputLocked] = useState(false);
   const [topbarPopoverLocked, setTopbarPopoverLocked] = useState(false);
+  const [dateSurfaceLocked, setDateSurfaceLocked] = useState(false);
   const [windowFocused, setWindowFocused] = useState(() =>
     typeof document !== 'undefined' ? document.hasFocus() : true
   );
@@ -288,8 +289,9 @@ export function App() {
     showCloseDialog ||
     searchQuery.trim().length > 0;
 
-  // Locking Ambient surface while dragging cards or resizing hidden card width
-  const lockedAmbientSurface = draggingTaskId !== null || resizingAmbientWidth;
+  // Locking Ambient surface while dragging cards, resizing width, or sliding/picking dates in hidden mode
+  const lockedAmbientSurface =
+    draggingTaskId !== null || resizingAmbientWidth || dateSurfaceLocked;
 
   const {
     visibilityMode,
@@ -1007,22 +1009,6 @@ export function App() {
           }
         />
 
-        {isDateTab && !isColleaguesWindow && (
-          <DateTimelineBar
-            selectedDate={selectedDate}
-            todayKey={todayKey}
-            summaryMap={dateSummaryMap}
-            selectedStats={selectedDateStats}
-            showEmptyPools={showEmptyDatePools}
-            onSelectDate={(dateKey) => {
-              setSelectedDate(dateKey);
-              setExpandedTaskId(null);
-            }}
-            onToggleShowEmptyPools={() => setShowEmptyDatePools((prev) => !prev)}
-            onLockPopover={setTopbarPopoverLocked}
-          />
-        )}
-
         <QuickCapture
           inputRef={quickInputRef}
           pools={displayedPools}
@@ -1258,6 +1244,29 @@ export function App() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Persistent Date Timeline Bar sitting cleanly between Tabs/Chrome and Todo Swimlanes in BOTH Active & Hidden Modes */}
+      {isDateTab && !isColleaguesWindow && (
+        <DateTimelineBar
+          selectedDate={selectedDate}
+          todayKey={todayKey}
+          summaryMap={dateSummaryMap}
+          selectedStats={selectedDateStats}
+          showEmptyPools={showEmptyDatePools}
+          compactAmbient={isHidden}
+          deepHidden={isDeepHidden}
+          deepHideOpacity={settings.deep_hide_opacity}
+          onSelectDate={(dateKey) => {
+            setSelectedDate(dateKey);
+            setExpandedTaskId(null);
+          }}
+          onToggleShowEmptyPools={() => setShowEmptyDatePools((prev) => !prev)}
+          onLockPopover={setTopbarPopoverLocked}
+          onLockSurface={setDateSurfaceLocked}
+          onEnterSurface={onEnterAmbientSurface}
+          onLeaveSurface={onLeaveAmbientSurface}
+        />
       )}
 
       {errorBanner && !isHidden && (

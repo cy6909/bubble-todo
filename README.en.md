@@ -37,7 +37,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
   - **Permanent Completed History (Replaces Daily Snapshots)**: Starting in `v0.5.0`, the legacy daily snapshot / auto-purge pipeline has been removed because completed tasks stay permanently organized under the Date Tab (with automatic one-time migration restoring any older snapshot-archived completed tasks back into the live database).
 - **Built-in "Colleagues" Sticky-Note Tab, Ambient Switcher & Detached Floating Colleagues Window**
   - **Unified Colleagues Sticky-Note Page**: Right next to **My Todos** (`我的待办`), a permanent **Colleagues** (`同事待办`) page organizes both local tasks delegated via `&Assignee` (1 horizontal column per colleague with drag-to-reassign and `+` quick assign) AND live embedded columns from connected LAN colleagues.
-  - **Ambient-Mode Quick Tab Switcher**: Even in Hidden / Deep-Hidden Mode, a compact floating switcher beside the `+ Capture` pill lets you flip between `My Todos`, `Dates`, `Colleagues`, and connected LAN peer tabs without breaking out of Ambient Mode.
+  - **Ambient-Mode Quick Tab Switcher & Persistent Floating Date Bar**: Even in Hidden / Deep-Hidden Mode, a compact floating switcher beside the `+ Capture` pill lets you flip between `My Todos`, `Dates`, `Colleagues`, and connected LAN peer tabs without breaking out of Ambient Mode. When `Dates` is active in Hidden Mode, a compact floating Date Timeline Bar sits cleanly between the tab switcher and todo cards so you can drag, `Ctrl+Wheel` scroll, and open the calendar while staying in Hidden Mode, with presence dots anchored neatly at the top-right corner of each date wheel tile.
   - **Detached Floating Colleagues Sticky-Note Window**: Click **Pop-out Colleagues Note** (`独立同事便签`) or toggle it from the right-click system tray menu to spawn a second independent floating sticky-note window side-by-side on your desktop — sharing the **exact same Always-on-Top, 8-edge persisted resizing, independent `Active ↔ Ambient ↔ Deep-Hidden` visibility, multi-stage countdown visual pulses (`orbit` / `breathe` + live second countdown + deep-hidden lift), and `ICoreWebView2_19` low-memory governance**.
 - **LAN Colleague Matching, Renameable Multi-Tab Workspace & Display-Only Assignee Aliases**
   - Built-in isolated LAN peer service (TCP `17892` + UDP broadcast discovery `17893`, separate from loopback MCP port `17890`) secured by a 6-digit pair code and explicit **Read-Only vs. Collaborative Read/Write** permission toggle, with both automatic subnet discovery and manual `IP:Port` pairing.
@@ -61,7 +61,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 Download the latest release from [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest):
 
-1. **Recommended — Installer (`BubbleTodo-0.5.0-x64-setup.exe`)**
+1. **Recommended — Installer (`BubbleTodo-0.5.1-x64-setup.exe`)**
    - Per-user installation (no administrator privileges required), installs to `%LOCALAPPDATA%\BubbleTodo\`.
    - Installs **both** the desktop app (`bubble-todo.exe`) and the MCP server (`bubble-todo-mcp.exe`), plus Start Menu and Desktop shortcuts.
 2. **Portable Binaries**: Download `bubble-todo.exe` and `bubble-todo-mcp.exe` directly into any folder and run immediately.

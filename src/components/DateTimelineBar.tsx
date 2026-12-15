@@ -23,9 +23,15 @@ interface DateTimelineBarProps {
   summaryMap: Map<string, DayTaskSummary>;
   selectedStats: DayTaskSummary;
   showEmptyPools: boolean;
+  compactAmbient?: boolean;
+  deepHidden?: boolean;
+  deepHideOpacity?: number;
   onSelectDate: (dateKey: string) => void;
   onToggleShowEmptyPools: () => void;
   onLockPopover?: (locked: boolean) => void;
+  onLockSurface?: (locked: boolean) => void;
+  onEnterSurface?: () => void;
+  onLeaveSurface?: () => void;
 }
 
 const CALENDAR_WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -42,9 +48,15 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
   summaryMap,
   selectedStats,
   showEmptyPools,
+  compactAmbient = false,
+  deepHidden = false,
+  deepHideOpacity = 0.24,
   onSelectDate,
   onToggleShowEmptyPools,
   onLockPopover,
+  onLockSurface,
+  onEnterSurface,
+  onLeaveSurface,
 }) => {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const calButtonRef = useRef<HTMLButtonElement>(null);
@@ -64,14 +76,20 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
     [selectedDate, summaryMap, todayKey]
   );
 
-  // Smoothly scroll the horizontal dial to center the selected date
+  const hasCenteredOnceRef = useRef(false);
+
+  // Immediately center selectedDate on initial mount ('auto'), then smoothly track later changes ('smooth')
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
     const btn = el.querySelector<HTMLButtonElement>(`[data-date-key="${selectedDate}"]`);
     if (btn) {
       const targetLeft = btn.offsetLeft - el.clientWidth / 2 + btn.offsetWidth / 2;
-      el.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+      el.scrollTo({
+        left: Math.max(0, targetLeft),
+        behavior: hasCenteredOnceRef.current ? 'smooth' : 'auto',
+      });
+      hasCenteredOnceRef.current = true;
     }
   }, [selectedDate]);
 
@@ -128,7 +146,6 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
   const openOrToggleCalendar = () => {
     if (calendarOpen) {
       setCalendarOpen(false);
-      onLockPopover?.(false);
       return;
     }
     const selDt = parseDateKey(selectedDate);
@@ -143,7 +160,6 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
       setPopoverPos({ left, top });
     }
     setCalendarOpen(true);
-    onLockPopover?.(true);
   };
 
   useEffect(() => {
@@ -157,12 +173,10 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
         return;
       }
       setCalendarOpen(false);
-      onLockPopover?.(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setCalendarOpen(false);
-        onLockPopover?.(false);
       }
     };
     window.addEventListener('mousedown', onOutside);
@@ -171,13 +185,23 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
       window.removeEventListener('mousedown', onOutside);
       window.removeEventListener('keydown', onKey);
     };
-  }, [calendarOpen, onLockPopover]);
+  }, [calendarOpen]);
+
+  // Only lock Active Mode when calendar is opened in Active Mode; in Hidden Mode hold Ambient surface instead!
+  useEffect(() => {
+    onLockPopover?.(!compactAmbient && calendarOpen);
+  }, [calendarOpen, compactAmbient, onLockPopover]);
+
+  useEffect(() => {
+    onLockSurface?.(isDragging || calendarOpen);
+  }, [calendarOpen, isDragging, onLockSurface]);
 
   useEffect(() => {
     return () => {
       onLockPopover?.(false);
+      onLockSurface?.(false);
     };
-  }, [onLockPopover]);
+  }, [onLockPopover, onLockSurface]);
 
   const calendarCells = useMemo(() => {
     const first = new Date(calYear, calMonth, 1);
@@ -202,8 +226,23 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
 
   return (
     <div
-      className="px-3.5 pb-2.5 pt-1 flex items-center gap-2 text-xs"
-      style={{ borderTop: '1px solid var(--chip-border)' }}
+      onMouseEnter={onEnterSurface}
+      onMouseLeave={onLeaveSurface}
+      className={
+        compactAmbient
+          ? 'px-2.5 py-1.5 rounded-2xl flex items-center gap-1.5 text-xs shrink-0 relative z-20 transition-opacity duration-200'
+          : 'glass-shell px-3 py-1.5 flex items-center gap-2 text-xs shrink-0 relative z-20'
+      }
+      style={
+        compactAmbient
+          ? {
+              background: 'var(--lane-header-ambient-bg)',
+              boxShadow: 'var(--lane-header-ambient-shadow)',
+              border: '1px solid var(--chip-border)',
+              opacity: deepHidden ? Math.max(0.24, deepHideOpacity) : 0.96,
+            }
+          : undefined
+      }
     >
       {/* Scroll Left Button */}
       <button
@@ -222,7 +261,7 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
       <div
         ref={scrollerRef}
         onMouseDown={startMouseDrag}
-        className={`flex-1 flex items-center gap-1.5 overflow-x-auto py-0.5 select-none ${
+        className={`flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto py-0.5 select-none ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
         style={{ scrollbarWidth: 'none' }}
@@ -258,7 +297,7 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
                   if (Date.now() < suppressClickUntilRef.current) return;
                   onSelectDate(dk);
                 }}
-                className="relative flex flex-col items-center justify-center min-w-[46px] px-2 py-1 rounded-xl shrink-0 transition-all"
+                className="relative flex flex-col items-center justify-center min-w-[46px] px-2.5 py-1 rounded-xl shrink-0 transition-all"
                 style={
                   isSelected
                     ? {
@@ -284,22 +323,20 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
                     : `${dk}：暂无记录`
                 }
               >
+                {/* Task Presence Dot Indicator pinned to top-right corner of the date cell */}
+                {(hasTodo || hasDoneOnly) && (
+                  <span
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full pointer-events-none"
+                    style={{
+                      background: hasTodo ? 'var(--accent)' : 'var(--success)',
+                    }}
+                  />
+                )}
                 <span className="text-[9.5px] leading-none opacity-80">
                   {formatDayShortLabel(dk, todayKey)}
                 </span>
                 <span className="text-[12.5px] font-bold font-mono leading-tight mt-0.5">
                   {dayNum}
-                </span>
-                {/* Task Presence Dot Indicator */}
-                <span className="h-1.5 flex items-center justify-center mt-0.5">
-                  {(hasTodo || hasDoneOnly) && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{
-                        background: hasTodo ? 'var(--accent)' : 'var(--success)',
-                      }}
-                    />
-                  )}
                 </span>
               </button>
             </React.Fragment>
@@ -355,13 +392,13 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
         title="打开日历表直接选日查看（有待办的日期标有圆点）"
       >
         <CalendarDays className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-        <span className="font-mono">{selectedDate}</span>
+        <span className="font-mono">{compactAmbient ? selectedDate.slice(5) : selectedDate}</span>
       </button>
 
       {/* Selected Day Count Badge + Toggle Empty Pools */}
-      <div className="hidden md:flex items-center gap-1.5 shrink-0 text-[10.5px]">
+      <div className="flex items-center gap-1.5 shrink-0 text-[10.5px]">
         <span
-          className="px-2 py-1 rounded-full whitespace-nowrap"
+          className="hidden md:inline-block px-2 py-1 rounded-full whitespace-nowrap"
           style={{ background: 'var(--chip-bg)', color: 'var(--text-secondary)' }}
         >
           待办 {selectedStats.todo} · 完成 {selectedStats.done}
@@ -383,6 +420,8 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
         createPortal(
           <div
             ref={calPopoverRef}
+            onMouseEnter={onEnterSurface}
+            onMouseLeave={onLeaveSurface}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             className="glass-popover fixed p-3 w-[286px] z-[9999] text-xs select-none"
@@ -461,7 +500,6 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
                     onClick={() => {
                       onSelectDate(cell.key!);
                       setCalendarOpen(false);
-                      onLockPopover?.(false);
                     }}
                     className="h-8 rounded-lg flex flex-col items-center justify-center transition-colors"
                     style={
@@ -526,7 +564,6 @@ export const DateTimelineBar: React.FC<DateTimelineBarProps> = ({
                 onClick={() => {
                   onSelectDate(todayKey);
                   setCalendarOpen(false);
-                  onLockPopover?.(false);
                 }}
                 className="font-semibold hover:underline"
                 style={{ color: 'var(--accent)' }}
