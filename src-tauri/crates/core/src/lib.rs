@@ -480,5 +480,24 @@ mod tests {
             saved.lan.peers[0].assignee_aliases.get("张三").map(String::as_str),
             Some("后端张工")
         );
+
+        // Colleagues floating sticky-note window persistence
+        assert!(!saved.colleagues_window_open);
+        assert!(saved.colleagues_window_bounds.is_none());
+        let with_win = db
+            .update_settings(UpdateSettingsInput {
+                colleagues_window_open: Some(true),
+                colleagues_window_bounds: Some(WindowBounds {
+                    x: 920,
+                    y: 120,
+                    width: 540,
+                    height: 620,
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(with_win.colleagues_window_open);
+        let cwb = with_win.colleagues_window_bounds.unwrap();
+        assert_eq!((cwb.x, cwb.y, cwb.width, cwb.height), (920, 120, 540, 620));
     }
 }

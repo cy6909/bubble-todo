@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GripVertical } from 'lucide-react';
+import { ArrowUpRight, GripVertical, Plus } from 'lucide-react';
 import type {
   Assignee,
   Pool,
@@ -17,6 +17,13 @@ interface SwimlaneProps {
   pools: Pool[];
   assignees: Assignee[];
   assigneeContext: AssigneeDisplayContext;
+  hideAssigneePill?: boolean;
+  headerBadge?: string;
+  headerTooltip?: string;
+  emptyHint?: string;
+  onlineDot?: boolean | null;
+  onHeaderQuickAdd?: () => void;
+  onHeaderOpenDetail?: () => void;
   readOnly?: boolean;
   tasks: TaskWithScore[];
   minColumnWidth: number;
@@ -47,6 +54,13 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
   pools,
   assignees,
   assigneeContext,
+  hideAssigneePill = false,
+  headerBadge,
+  headerTooltip,
+  emptyHint,
+  onlineDot = null,
+  onHeaderQuickAdd,
+  onHeaderOpenDetail,
   readOnly = false,
   tasks,
   minColumnWidth,
@@ -174,7 +188,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
               }
             : undefined
         }
-        title={isHidden ? '按住可拖动悬浮便签位置' : undefined}
+        title={isHidden ? '按住可拖动悬浮便签位置' : headerTooltip}
       >
         <div className="flex items-center gap-1.5 min-w-0" data-tauri-drag-region={isHidden ? true : undefined}>
           {isHidden && (
@@ -182,7 +196,14 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
           )}
           <span
             className="w-2.5 h-2.5 rounded-full shrink-0 pointer-events-none"
-            style={{ background: pool.color }}
+            style={{
+              background:
+                onlineDot === null
+                  ? pool.color
+                  : onlineDot
+                  ? 'var(--success)'
+                  : 'var(--text-muted)',
+            }}
           />
           <h2
             data-tauri-drag-region={isHidden ? true : undefined}
@@ -192,20 +213,60 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
             {pool.name}
           </h2>
           <span
-            className="text-xs font-medium pointer-events-none"
+            className="text-xs font-medium pointer-events-none shrink-0"
             style={{ color: 'var(--text-muted)' }}
           >
             ({tasks.length})
           </span>
         </div>
 
-        {!isHidden && activeCount > 0 && (
-          <span
-            className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
-            style={{ background: 'var(--btn-bg)', color: 'var(--text-muted)' }}
-          >
-            {activeCount} 待办
-          </span>
+        {!isHidden && (
+          <div className="flex items-center gap-1 shrink-0">
+            {headerBadge && (
+              <span
+                className="text-[10px] px-1.5 py-0.5 rounded-full whitespace-nowrap"
+                style={{ background: 'var(--chip-bg)', color: 'var(--text-secondary)' }}
+              >
+                {headerBadge}
+              </span>
+            )}
+            {activeCount > 0 && !headerBadge && (
+              <span
+                className="text-[10.5px] px-1.5 py-0.5 rounded-full whitespace-nowrap"
+                style={{ background: 'var(--btn-bg)', color: 'var(--text-muted)' }}
+              >
+                {activeCount} 待办
+              </span>
+            )}
+            {onHeaderQuickAdd && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onHeaderQuickAdd();
+                }}
+                className="p-0.5 rounded-md hover:opacity-100 opacity-75 transition-opacity"
+                style={{ background: 'var(--btn-bg)', color: 'var(--accent)' }}
+                title={`快速给「${pool.name}」录入待办`}
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            )}
+            {onHeaderOpenDetail && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onHeaderOpenDetail();
+                }}
+                className="p-0.5 rounded-md hover:opacity-100 opacity-75 transition-opacity"
+                style={{ background: 'var(--btn-bg)', color: 'var(--text-secondary)' }}
+                title={`进入「${pool.name}」完整多栏看板`}
+              >
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         )}
       </div>
 
@@ -219,7 +280,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
               color: 'var(--text-muted)',
             }}
           >
-            拖拽待办到此栏，或用 #{pool.name} 分池
+            {emptyHint || `拖拽待办到此栏，或用 #${pool.name} 分池`}
           </div>
         ) : (
           tasks.map((task) => (
@@ -229,6 +290,7 @@ export const Swimlane: React.FC<SwimlaneProps> = ({
               pools={pools}
               assignees={assignees}
               assigneeContext={assigneeContext}
+              hideAssigneePill={hideAssigneePill}
               readOnly={readOnly}
               poolColor={pool.color}
               baseAlpha={baseAlpha}

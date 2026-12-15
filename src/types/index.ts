@@ -167,6 +167,8 @@ export interface AppSettings {
   assignee_aliases: Record<string, string>;
   lan: LanSettings;
   window_bounds: WindowBounds | null;
+  colleagues_window_bounds: WindowBounds | null;
+  colleagues_window_open: boolean;
   reminder_pulse: ReminderPulseConfig;
 }
 

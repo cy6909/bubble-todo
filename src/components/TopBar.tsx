@@ -15,6 +15,7 @@ import { isTauriRuntime } from '../lib/api';
 
 interface TopBarProps {
   settings: AppSettings;
+  windowMode?: 'main' | 'colleagues';
   windowFocused: boolean;
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -30,6 +31,7 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   settings,
+  windowMode = 'main',
   windowFocused,
   searchQuery,
   onSearchChange,
@@ -78,12 +80,14 @@ export const TopBar: React.FC<TopBarProps> = ({
     }
   };
 
-  const closeTooltip =
-    settings.close_action === 'tray'
-      ? '缩小到系统托盘（Alt+Space 随时唤出）'
-      : settings.close_action === 'quit'
-      ? '关闭并退出 Bubble Todo'
-      : '关闭（可选择缩小至托盘或退出程序）';
+  const isColleaguesWindow = windowMode === 'colleagues';
+  const closeTooltip = isColleaguesWindow
+    ? '关闭独立「同事便签」副窗口（不影响主便签）'
+    : settings.close_action === 'tray'
+    ? '缩小到系统托盘（Alt+Space 随时唤出）'
+    : settings.close_action === 'quit'
+    ? '关闭并退出 Bubble Todo'
+    : '关闭（可选择缩小至托盘或退出程序）';
 
   const toggleOpacityPopover = () => {
     const next = !showOpacity;
@@ -152,7 +156,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           style={{ color: 'var(--text-primary)' }}
         >
           <span data-tauri-drag-region className="truncate">
-            {isPastel ? '多栏便签 · 柔雾气泡' : '多栏便签 · 暮色暖暗'}
+            {isColleaguesWindow
+              ? isPastel
+                ? '同事便签 · 柔雾气泡'
+                : '同事便签 · 暮色暖暗'
+              : isPastel
+              ? '多栏便签 · 柔雾气泡'
+              : '多栏便签 · 暮色暖暗'}
           </span>
           <span
             data-tauri-drag-region
@@ -235,17 +245,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden sm:inline">{isPastel ? '暮色' : '柔雾'}</span>
         </button>
 
-        {/* AI Summary / Snapshot History */}
-        <button
-          type="button"
-          onClick={onOpenAiDrawer}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors"
-          style={{ background: 'var(--btn-bg)', color: 'var(--text-primary)' }}
-          title="AI 每日小结、临期告警与历史快照回溯"
-        >
-          <Sparkles className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-          <span>AI 总结</span>
-        </button>
+        {/* AI Summary / Snapshot History (main window only to keep colleague window ultra-clean) */}
+        {!isColleaguesWindow && (
+          <button
+            type="button"
+            onClick={onOpenAiDrawer}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors"
+            style={{ background: 'var(--btn-bg)', color: 'var(--text-primary)' }}
+            title="AI 每日小结、临期告警与历史快照回溯"
+          >
+            <Sparkles className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+            <span>AI 总结</span>
+          </button>
+        )}
 
         {/* Inline Search */}
         {showSearch ? (

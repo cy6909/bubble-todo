@@ -44,6 +44,7 @@ pub async fn start_local_http_server(
     let router = Router::new()
         .route("/api/health", get(health))
         .route("/api/window/wake", post(wake_window))
+        .route("/api/windows/colleagues", get(colleagues_window_status).post(open_colleagues_window_http).delete(close_colleagues_window_http))
         .route("/api/board", get(get_board))
         .route("/api/tasks", get(list_tasks).post(create_task))
         .route(
@@ -99,6 +100,31 @@ async fn health(State(st): State<HttpState>) -> impl IntoResponse {
 async fn wake_window(State(st): State<HttpState>) -> impl IntoResponse {
     crate::wake_and_focus(&st.app);
     Json(json!({ "woken": true }))
+}
+
+async fn colleagues_window_status(State(st): State<HttpState>) -> impl IntoResponse {
+    Json(json!({ "open": crate::is_colleagues_window_open(&st.app) }))
+}
+
+#[derive(Deserialize, Default)]
+struct OpenColleaguesBody {
+    initial_tab: Option<String>,
+}
+
+async fn open_colleagues_window_http(
+    State(st): State<HttpState>,
+    body: Option<Json<OpenColleaguesBody>>,
+) -> impl IntoResponse {
+    let tab = body.and_then(|b| b.0.initial_tab);
+    match crate::open_or_focus_colleagues_window(&st.app, &st.db, tab.as_deref()) {
+        Ok(()) => (StatusCode::OK, Json(json!({ "open": true }))).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response(),
+    }
+}
+
+async fn close_colleagues_window_http(State(st): State<HttpState>) -> impl IntoResponse {
+    crate::close_colleagues_window(&st.app, &st.db);
+    Json(json!({ "open": false }))
 }
 
 async fn get_board(State(st): State<HttpState>) -> impl IntoResponse {

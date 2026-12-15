@@ -1161,6 +1161,16 @@ impl Database {
                         settings.window_bounds = Some(v);
                     }
                 }
+                "colleagues_window_bounds" => {
+                    if let Ok(v) = serde_json::from_str::<WindowBounds>(&val) {
+                        settings.colleagues_window_bounds = Some(v);
+                    }
+                }
+                "colleagues_window_open" => {
+                    if let Ok(v) = serde_json::from_str::<bool>(&val) {
+                        settings.colleagues_window_open = v;
+                    }
+                }
                 "reminder_pulse" => {
                     if let Ok(mut v) = serde_json::from_str::<ReminderPulseConfig>(&val) {
                         if v.effect_style != "orbit" && v.effect_style != "breathe" {
@@ -1310,6 +1320,12 @@ impl Database {
         }
         if let Some(ref wb) = input.window_bounds {
             upsert("window_bounds", serde_json::to_string(wb)?)?;
+        }
+        if let Some(ref cwb) = input.colleagues_window_bounds {
+            upsert("colleagues_window_bounds", serde_json::to_string(cwb)?)?;
+        }
+        if let Some(open) = input.colleagues_window_open {
+            upsert("colleagues_window_open", serde_json::to_string(&open)?)?;
         }
         if let Some(mut rp) = input.reminder_pulse {
             if rp.effect_style != "orbit" && rp.effect_style != "breathe" {

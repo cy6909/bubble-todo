@@ -360,6 +360,46 @@ export const api = {
     }
   },
 
+  async openColleaguesWindow(initialTab?: string): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('open_colleagues_window', {
+        initialTab: initialTab ?? null,
+      });
+    }
+    if (typeof window !== 'undefined') {
+      const qs = initialTab && initialTab !== 'colleagues'
+        ? `?window=colleagues&tab=${encodeURIComponent(initialTab)}`
+        : '?window=colleagues';
+      window.open(`${window.location.pathname}${qs}`, 'bubble-todo-colleagues', 'width=560,height=640');
+    }
+  },
+
+  async closeColleaguesWindow(): Promise<void> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<void>('close_colleagues_window');
+    }
+    if (typeof window !== 'undefined') {
+      window.close();
+    }
+  },
+
+  async toggleColleaguesWindow(initialTab?: string): Promise<boolean> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<boolean>('toggle_colleagues_window', {
+        initialTab: initialTab ?? null,
+      });
+    }
+    await this.openColleaguesWindow(initialTab);
+    return true;
+  },
+
+  async isColleaguesWindowOpen(): Promise<boolean> {
+    if (isTauriRuntime()) {
+      return tauriInvoke<boolean>('is_colleagues_window_open');
+    }
+    return false;
+  },
+
   async getDailySummaryContext(): Promise<DailySummaryContext> {
     if (isTauriRuntime()) {
       return tauriInvoke<DailySummaryContext>('get_daily_summary_context');
@@ -417,7 +457,7 @@ export const api = {
       return tauriInvoke<RuntimeInfo>('get_runtime_info');
     }
     return {
-      version: '0.1.0',
+      version: '0.4.0',
       db_path: 'browser-preview',
       api_url: LOCAL_API_BASE,
       mcp_http_default_url: 'http://127.0.0.1:17891/mcp',

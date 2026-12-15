@@ -30,6 +30,10 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 - **Horizontal Auto-Pooled Swimlanes, `#` / `!` / `@` / `&` Autocomplete & Auto-Create Categories / Assignees**
   - Ships with `Work`, `Dev/Troubleshooting`, `Personal`, and `Inbox` pools (fully customizable colors, `match_tags`, and `match_keywords`), drag-and-drop cross-lane transfer (locks `manual_pool = 1`), and inline card expansion for editing Markdown notes and all task properties without blocking adjacent lanes.
   - Typing `#`, `!`, `@`, or `&` in Quick Capture pops up a keyboard-navigable dropdown (`↑`/`↓` + `Enter`/`Tab`). Submitting an unmatched `#NewCategory` creates a new dedicated swimlane automatically; `&Assignee` (or `owner:Name`) assigns a task owner (defaults to `"自己"` / self), auto-creates unknown assignees on submit, and unlocks a compact 1-click **Assignee Filter Strip** whenever 2+ assignees exist on the board.
+- **Built-in "Colleagues" Sticky-Note Tab, Ambient Switcher & Detached Floating Colleagues Window (v0.4.0)**
+  - **Unified Colleagues Sticky-Note Page**: Right next to **My Todos** (`我的待办`), a permanent **Colleagues** (`同事待办`) page organizes both local tasks delegated via `&Assignee` (1 horizontal column per colleague with drag-to-reassign and `+` quick assign) AND live embedded columns from connected LAN colleagues.
+  - **Ambient-Mode Quick Tab Switcher**: Even in Hidden / Deep-Hidden Mode, a compact floating switcher beside the `+ Capture` pill lets you flip between `My Todos`, `Colleagues`, and connected LAN peer tabs without breaking out of Ambient Mode.
+  - **Detached Floating Colleagues Sticky-Note Window**: Click **Pop-out Colleagues Note** (`独立同事便签`) or toggle it from the right-click system tray menu to spawn a second independent floating sticky-note window side-by-side on your desktop — sharing the **exact same Always-on-Top, 8-edge persisted resizing, independent `Active ↔ Ambient ↔ Deep-Hidden` visibility, multi-stage countdown visual pulses (`orbit` / `breathe` + live second countdown + deep-hidden lift), and `ICoreWebView2_19` low-memory governance**.
 - **LAN Colleague Matching, Renameable Multi-Tab Workspace & Display-Only Assignee Aliases**
   - Built-in isolated LAN peer service (TCP `17892` + UDP broadcast discovery `17893`, separate from loopback MCP port `17890`) secured by a 6-digit pair code and explicit **Read-Only vs. Collaborative Read/Write** permission toggle, with both automatic subnet discovery and manual `IP:Port` pairing.
   - Connected colleagues appear as **selectable, freely renameable tabs** next to **My Todos** (`我的待办`) with live online indicators, refresh, and real-time polling so cross-teammate tasks stay organized side by side.
@@ -53,7 +57,7 @@ Built with **Tauri 2 + React 18 + TypeScript + Tailwind CSS + Framer Motion + SQ
 
 Download the latest release from [GitHub Releases](https://github.com/cy6909/bubble-todo/releases/latest):
 
-1. **Recommended — Installer (`BubbleTodo-0.3.0-x64-setup.exe`)**
+1. **Recommended — Installer (`BubbleTodo-0.4.0-x64-setup.exe`)**
    - Per-user installation (no administrator privileges required), installs to `%LOCALAPPDATA%\BubbleTodo\`.
    - Installs **both** the desktop app (`bubble-todo.exe`) and the MCP server (`bubble-todo-mcp.exe`), plus Start Menu and Desktop shortcuts.
 2. **Portable Binaries**: Download `bubble-todo.exe` and `bubble-todo-mcp.exe` directly into any folder and run immediately.
@@ -92,6 +96,7 @@ Organize monthly reading list #Learning !P2 due-
 2. **Auto-Discover or Direct Connect**: Click **Scan LAN** to list peers broadcasting on the same subnet, enter their 6-digit pair code, and connect — or enter `IP:Port` + pair code manually across restricted VLANs.
 3. **Multi-Tab Switching & Renaming**: Connected colleagues appear as workspace tabs beside **My Todos**. Click to inspect their live swimlanes, or double-click / click the edit icon to rename any colleague tab freely.
 4. **Display-Only Assignee Aliases**: Click the `👤` button on any peer tab (or open the **Peer Tabs & Aliases** tab) to customize how that colleague's `"自己"` (self) or any other assignee name is rendered locally (**Alias Only**, **Alias (Original)**, or **Original Only**). Actual stored values in both local and peer SQLite databases are **never modified**.
+5. **Detached Floating Colleagues Sticky Note & Ambient Switching**: Click **`独立同事便签`** in the tab bar (or toggle it from the system tray menu) to open an independent side-by-side floating window dedicated to colleague tasks with full independent auto-hide, deep-hidden hover spotlight, and multi-stage countdown `orbit`/`breathe` pulses. Even inside Hidden Mode, use the compact top switcher pill to jump between `My Todos`, `Colleagues`, and LAN peers without waking Active Mode.
 
 ### 2. Three-State Visibility & Controls
 
@@ -298,6 +303,7 @@ bubble-todo/
 │   ├── styles/globals.css          # Solid card styles & GPU orbit / breathe countdown pulses
 │   ├── lib/dueParser.ts            # Inline syntax (# / ! / @ / & / due: / due-) & autocomplete detector
 │   ├── lib/assignee.ts             # Perspective-aware & display-only assignee alias resolver
+│   ├── lib/colleagues.ts           # Unified Colleagues board builder (local &assignee columns + LAN peers)
 │   ├── lib/bubble.ts               # Bubble Score ranking & tiered opacity mapping
 │   ├── lib/reminderPulse.ts        # Multi-stage countdown pulse schedule evaluator
 │   ├── hooks/useIdleAmbient.ts     # Focus-aware 3-tier visibility state machine

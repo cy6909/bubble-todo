@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { EyeOff, GripHorizontal, Plus, User } from 'lucide-react';
+import {
+  ExternalLink,
+  EyeOff,
+  GripHorizontal,
+  Plus,
+  User,
+  Users,
+  Wifi,
+} from 'lucide-react';
 import type {
   AppSettings,
   Assignee,
   CreatePoolInput,
   CreateTaskInput,
+  LanPeerTab,
   LanSettings,
   PeerBoardResponse,
   Pool,
@@ -22,6 +31,12 @@ import {
   resolveAssigneeDisplay,
   type AssigneeDisplayContext,
 } from './lib/assignee';
+import {
+  buildColleagueColumns,
+  COLLEAGUES_TAB_ID,
+  countColleagueTodoTasks,
+  type ColleagueColumn,
+} from './lib/colleagues';
 import { DEFAULT_REMINDER_PULSE_CONFIG } from './lib/reminderPulse';
 import { useIdleAmbient } from './hooks/useIdleAmbient';
 import { useCountdownPulse } from './hooks/useCountdownPulse';
@@ -66,17 +81,42 @@ const DEFAULT_SETTINGS: AppSettings = {
   assignee_aliases: {},
   lan: DEFAULT_LAN_SETTINGS,
   window_bounds: null,
+  colleagues_window_bounds: null,
+  colleagues_window_open: false,
   reminder_pulse: DEFAULT_REMINDER_PULSE_CONFIG,
 };
 
+function readInitialWindowConfig(): { windowMode: 'main' | 'colleagues'; initialTab: string } {
+  if (typeof window === 'undefined') {
+    return { windowMode: 'main', initialTab: 'local' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const isColleagues = params.get('window') === 'colleagues';
+  const requestedTab = params.get('tab');
+  if (isColleagues) {
+    return {
+      windowMode: 'colleagues',
+      initialTab: requestedTab && requestedTab !== 'local' ? requestedTab : COLLEAGUES_TAB_ID,
+    };
+  }
+  return {
+    windowMode: 'main',
+    initialTab: requestedTab || 'local',
+  };
+}
+
 export function App() {
+  const initialWin = useMemo(() => readInitialWindowConfig(), []);
+  const windowMode = initialWin.windowMode;
+  const isColleaguesWindow = windowMode === 'colleagues';
+
   const [pools, setPools] = useState<Pool[]>([]);
   const [tasks, setTasks] = useState<TaskWithScore[]>([]);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
-  // Multi-tab LAN workspace state
-  const [activeTabId, setActiveTabId] = useState<string>('local');
+  // Multi-tab workspace state: 'local' | 'colleagues' | peer.id
+  const [activeTabId, setActiveTabId] = useState<string>(initialWin.initialTab);
   const [peerBoards, setPeerBoards] = useState<Record<string, PeerBoardResponse>>({});
   const [peerMetaMap, setPeerMetaMap] = useState<Record<string, PeerConnectionMeta>>({});
   const [assigneeFilter, setAssigneeFilter] = useState<string | null>(null);
@@ -97,25 +137,28 @@ export function App() {
   );
   const [previewEffectOverride, setPreviewEffectOverride] = useState<PulseEffectStyle | null>(null);
   const [seededChar, setSeededChar] = useState<string | null>(null);
+  const [seededPrefix, setSeededPrefix] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const quickInputRef = useRef<HTMLInputElement>(null);
 
-  // Resolve currently active LAN peer tab (null when on local "我的待办")
+  const isColleaguesTab = activeTabId === COLLEAGUES_TAB_ID;
+
+  // Resolve currently active single LAN peer tab (null on 'local' or 'colleagues')
   const activePeer = useMemo(() => {
-    if (activeTabId === 'local') return null;
+    if (activeTabId === 'local' || activeTabId === COLLEAGUES_TAB_ID) return null;
     return (settings.lan.peers ?? []).find((p) => p.id === activeTabId) ?? null;
   }, [activeTabId, settings.lan.peers]);
 
-  // If the active peer was removed, cleanly fall back to local tab
+  // If the active peer was removed, cleanly fall back to default tab for this window
   useEffect(() => {
-    if (activeTabId !== 'local' && !activePeer) {
-      setActiveTabId('local');
+    if (activeTabId !== 'local' && activeTabId !== COLLEAGUES_TAB_ID && !activePeer) {
+      setActiveTabId(isColleaguesWindow ? COLLEAGUES_TAB_ID : 'local');
       setExpandedTaskId(null);
       setAssigneeFilter(null);
     }
-  }, [activePeer, activeTabId]);
+  }, [activePeer, activeTabId, isColleaguesWindow]);
 
   const activePeerBoard = activePeer ? peerBoards[activePeer.id] ?? null : null;
   const activePeerMeta = activePeer ? peerMetaMap[activePeer.id] : undefined;
@@ -125,6 +168,33 @@ export function App() {
   const displayedPools = isPeerTab ? activePeerBoard?.pools ?? [] : pools;
   const displayedTasks = isPeerTab ? activePeerBoard?.tasks ?? [] : tasks;
   const displayedAssignees = isPeerTab ? activePeerBoard?.assignees ?? [] : assignees;
+
+  // Build unified "同事待办" columns (local &assignee colleagues + connected LAN peers)
+  const colleagueColumns = useMemo<ColleagueColumn[]>(() => {
+    if (!isColleaguesTab) return [];
+    return buildColleagueColumns({
+      localPools: pools,
+      localTasks: tasks,
+      localAssignees: assignees,
+      settings,
+      peerBoards,
+      peerMetaMap,
+      searchQuery,
+    });
+  }, [assignees, isColleaguesTab, peerBoards, peerMetaMap, pools, searchQuery, settings, tasks]);
+
+  const colleaguesTodoCount = useMemo(
+    () => countColleagueTodoTasks(tasks, peerBoards, settings.lan.peers ?? []),
+    [peerBoards, settings.lan.peers, tasks]
+  );
+
+  // Tasks watched by the multi-stage countdown visual pulse scheduler (orbit / breathe 呼吸灯)
+  const pulseTargetTasks = useMemo<TaskWithScore[]>(() => {
+    if (isColleaguesTab) {
+      return colleagueColumns.flatMap((col) => col.tasks);
+    }
+    return displayedTasks;
+  }, [colleagueColumns, displayedTasks, isColleaguesTab]);
 
   // Build perspective-aware AssigneeDisplayContext (local display aliases NEVER mutate stored data)
   const assigneeContext = useMemo<AssigneeDisplayContext>(() => {
@@ -150,7 +220,7 @@ export function App() {
     };
   }, [activePeer, settings.assignee_aliases, settings.assignee_display_mode, settings.lan.display_name]);
 
-  // Track real OS window focus via both DOM focus/blur AND native Tauri WindowEvent::Focused
+  // Track real OS window focus via both DOM focus/blur AND native Tauri per-window WindowEvent::Focused
   useEffect(() => {
     const onFocus = () => setWindowFocused(true);
     const onBlur = () => setWindowFocused(false);
@@ -162,10 +232,11 @@ export function App() {
     };
   }, []);
 
-  // Multi-stage deadline visual pulse scheduler (orbit / breathe) on displayed tasks
+  // Multi-stage deadline visual pulse scheduler (orbit / breathe 呼吸灯) — works identically
+  // across 我的待办, 同事待办 (local + LAN), LAN peer tabs, AND the detached 同事便签 window!
   const effectivePulseConfig = settings.reminder_pulse ?? DEFAULT_REMINDER_PULSE_CONFIG;
   const { activePulses, liveNowMs, triggerPreviewPulse } = useCountdownPulse(
-    displayedTasks,
+    pulseTargetTasks,
     effectivePulseConfig
   );
   const activeEffectStyle: PulseEffectStyle =
@@ -212,7 +283,7 @@ export function App() {
     document.documentElement.style.setProperty('--surface-alpha', surfaceAlpha);
   }, [settings.base_opacity, settings.theme_style]);
 
-  // Engage native Windows WebView2 Low Memory Target Level in Hidden / Deep-Hidden states
+  // Engage native Windows WebView2 Low Memory Target Level per-window in Hidden / Deep-Hidden states
   useEffect(() => {
     void api.setLowMemoryMode(isHidden);
   }, [isHidden]);
@@ -258,7 +329,7 @@ export function App() {
     }
   }, []);
 
-  const refreshPeerBoard = useCallback(async (peer: NonNullable<typeof activePeer>) => {
+  const refreshPeerBoard = useCallback(async (peer: LanPeerTab) => {
     setPeerMetaMap((prev) => ({
       ...prev,
       [peer.id]: {
@@ -294,7 +365,7 @@ export function App() {
     }
   }, []);
 
-  // Poll active LAN colleague tab smoothly (3.5s) ONLY while viewing it & not deep-hidden
+  // Poll active single LAN colleague tab smoothly (3.5s) ONLY while viewing it & not deep-hidden
   useEffect(() => {
     if (!activePeer) return;
     void refreshPeerBoard(activePeer);
@@ -304,6 +375,27 @@ export function App() {
     }, 3500);
     return () => window.clearInterval(timer);
   }, [activePeer, isDeepHidden, refreshPeerBoard]);
+
+  // Poll all connected LAN colleagues while on the unified "同事待办" page (4.5s, paused when deep-hidden)
+  const peersList = settings.lan.peers ?? [];
+  const peersSignature = useMemo(
+    () => peersList.map((p) => `${p.id}:${p.host}:${p.port}:${p.pair_code}`).join('|'),
+    [peersList]
+  );
+
+  useEffect(() => {
+    if (!isColleaguesTab || peersList.length === 0) return;
+    const fetchAll = () => {
+      for (const peer of peersList) {
+        void refreshPeerBoard(peer);
+      }
+    };
+    fetchAll();
+    if (isDeepHidden) return;
+    const timer = window.setInterval(fetchAll, 4500);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isColleaguesTab, isDeepHidden, peersSignature, refreshPeerBoard]);
 
   // Initial load + Tauri backend event listeners with strict unlisten cleanup + 60ms coalescing
   useEffect(() => {
@@ -336,22 +428,47 @@ export function App() {
           const now = new Date();
           setNowTick(now.getTime());
           setTasks((prev) => sortTasksByBubble(prev.map((t) => rescoreTask(t, now))));
+          setPeerBoards((prev) => {
+            const keys = Object.keys(prev);
+            if (keys.length === 0) return prev;
+            const next: Record<string, PeerBoardResponse> = {};
+            for (const k of keys) {
+              const b = prev[k];
+              next[k] = {
+                ...b,
+                tasks: sortTasksByBubble(b.tasks.map((t) => rescoreTask(t, now))),
+              };
+            }
+            return next;
+          });
         });
         const u4 = await listen<{ focused: boolean }>('window-focus-changed', (ev) => {
           setWindowFocused(Boolean(ev.payload?.focused));
         });
         const u5 = await listen('request-close-dialog', () => {
+          if (isColleaguesWindow) return;
           setWindowFocused(true);
           wakeToActive();
           setShowCloseDialog(true);
         });
         const u6 = await listen('open-settings', () => {
+          if (isColleaguesWindow) return;
           setWindowFocused(true);
           wakeToActive();
           setShowSettings(true);
         });
         const u7 = await listen('enter-ambient', () => {
           enterAmbientNow();
+        });
+        const u8 = await listen<{ tab?: string }>('select-colleagues-tab', (ev) => {
+          const nextTab = ev.payload?.tab;
+          if (nextTab && nextTab !== 'local') {
+            setActiveTabId(nextTab);
+            setExpandedTaskId(null);
+            setAssigneeFilter(null);
+          }
+          setWindowFocused(true);
+          wakeToActive();
         });
 
         if (disposed) {
@@ -362,8 +479,9 @@ export function App() {
           u5();
           u6();
           u7();
+          u8();
         } else {
-          unlisteners.push(u1, u2, u3, u4, u5, u6, u7);
+          unlisteners.push(u1, u2, u3, u4, u5, u6, u7, u8);
         }
       })();
     }
@@ -376,7 +494,7 @@ export function App() {
       }
       for (const fn of unlisteners) fn();
     };
-  }, [enterAmbientNow, refreshBoard, wakeToActive]);
+  }, [enterAmbientNow, isColleaguesWindow, refreshBoard, wakeToActive]);
 
   // CRUD Handlers (seamlessly routed to local board OR writable LAN colleague tab)
   const handleCreateTask = useCallback(
@@ -443,9 +561,40 @@ export function App() {
     [activePeer, expandedTaskId, refreshBoard, refreshPeerBoard]
   );
 
+  // Per-peer CRUD helpers for embedded LAN columns inside the unified "同事待办" page
+  const makePeerColumnHandlers = useCallback(
+    (peer: LanPeerTab) => ({
+      onToggleComplete: async (id: string, completed: boolean) => {
+        await api.completeLanPeerTask(peer.host, peer.port, peer.pair_code, id, completed);
+        if (completed && expandedTaskId === id) setExpandedTaskId(null);
+        await refreshPeerBoard(peer);
+      },
+      onUpdateTask: async (input: UpdateTaskInput) => {
+        await api.updateLanPeerTask(peer.host, peer.port, peer.pair_code, input);
+        await refreshPeerBoard(peer);
+      },
+      onDeleteTask: async (id: string) => {
+        await api.deleteLanPeerTask(peer.host, peer.port, peer.pair_code, id);
+        if (expandedTaskId === id) setExpandedTaskId(null);
+        await refreshPeerBoard(peer);
+      },
+    }),
+    [expandedTaskId, refreshPeerBoard]
+  );
+
   const handleDropTaskToPool = useCallback(
     async (taskId: string, targetPoolId: string) => {
       setDraggingTaskId(null);
+      // In "同事待办" view, dragging a local task onto another colleague column reassigns its assignee!
+      if (isColleaguesTab && targetPoolId.startsWith('colleague:')) {
+        const targetAssignee = targetPoolId.slice('colleague:'.length);
+        const localTask = tasks.find((t) => t.id === taskId);
+        if (!localTask || localTask.assignee === targetAssignee) return;
+        await api.updateTask({ id: taskId, assignee: targetAssignee });
+        await refreshBoard();
+        return;
+      }
+
       const target = displayedTasks.find((t) => t.id === taskId);
       if (!target || target.pool_id === targetPoolId) return;
       if (activePeer) {
@@ -465,7 +614,7 @@ export function App() {
       });
       await refreshBoard();
     },
-    [activePeer, displayedTasks, isPeerReadOnly, refreshBoard, refreshPeerBoard]
+    [activePeer, displayedTasks, isColleaguesTab, isPeerReadOnly, refreshBoard, refreshPeerBoard, tasks]
   );
 
   const handleTogglePin = useCallback(async () => {
@@ -530,14 +679,23 @@ export function App() {
     async (peerId: string) => {
       const nextPeers = (settings.lan.peers ?? []).filter((p) => p.id !== peerId);
       if (activeTabId === peerId) {
-        setActiveTabId('local');
+        setActiveTabId(isColleaguesWindow ? COLLEAGUES_TAB_ID : 'local');
       }
       await handleSaveSettings({
         lan: { ...settings.lan, peers: nextPeers },
       });
     },
-    [activeTabId, handleSaveSettings, settings.lan]
+    [activeTabId, handleSaveSettings, isColleaguesWindow, settings.lan]
   );
+
+  const handleToggleColleaguesWindow = useCallback(async (initialTab?: string) => {
+    try {
+      const opened = await api.toggleColleaguesWindow(initialTab);
+      setSettings((s) => ({ ...s, colleagues_window_open: opened }));
+    } catch (e) {
+      setErrorBanner(`打开独立同事便签窗口失败：${String(e)}`);
+    }
+  }, []);
 
   const handleCreatePool = useCallback(
     async (input: CreatePoolInput) => {
@@ -606,7 +764,20 @@ export function App() {
     });
   }, [wakeToActive]);
 
+  const handleQuickAddForColleague = useCallback(
+    (actualAssigneeName: string) => {
+      setWindowFocused(true);
+      wakeToActive();
+      setSeededPrefix(`&${actualAssigneeName} `);
+    },
+    [wakeToActive]
+  );
+
   const handleRequestClose = useCallback(() => {
+    if (isColleaguesWindow) {
+      void api.closeColleaguesWindow();
+      return;
+    }
     if (settings.close_action === 'tray') {
       void api.hideToTray();
     } else if (settings.close_action === 'quit') {
@@ -616,7 +787,7 @@ export function App() {
       wakeToActive();
       setShowCloseDialog(true);
     }
-  }, [settings.close_action, wakeToActive]);
+  }, [isColleaguesWindow, settings.close_action, wakeToActive]);
 
   const handleConfirmClose = useCallback(
     async (action: 'tray' | 'quit', remember: boolean) => {
@@ -638,10 +809,17 @@ export function App() {
     []
   );
 
+  const handleSelectTab = useCallback((id: string) => {
+    setActiveTabId(id);
+    setExpandedTaskId(null);
+    setAssigneeFilter(null);
+  }, []);
+
   const effectiveNowTick = Math.max(nowTick, liveNowMs);
 
   // Collect distinct assignees on the active board for 1-click filtering when >= 2 owners exist
   const boardAssigneeFilters = useMemo(() => {
+    if (isColleaguesTab) return [];
     const seen = new Map<string, { actual: string; label: string; count: number; isMe: boolean }>();
     for (const t of displayedTasks) {
       const actual = (t.assignee || DEFAULT_ASSIGNEE).trim() || DEFAULT_ASSIGNEE;
@@ -659,9 +837,9 @@ export function App() {
       }
     }
     return Array.from(seen.values());
-  }, [assigneeContext, displayedTasks]);
+  }, [assigneeContext, displayedTasks, isColleaguesTab]);
 
-  // Filter & group tasks per horizontal swimlane
+  // Filter & group tasks per horizontal swimlane (for 'local' and single LAN peer tabs)
   const tasksByPool = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = displayedTasks.filter((t) => {
@@ -700,9 +878,14 @@ export function App() {
     ? activePeer.name || activePeer.peer_display_name || activePeer.host
     : undefined;
 
+  const currentVisibleTaskCount = isColleaguesTab
+    ? pulseTargetTasks.length
+    : displayedTasks.length;
+
   return (
     <div
       data-visibility={visibilityMode}
+      data-window-mode={windowMode}
       className={`w-full h-full flex flex-col p-3 gap-2.5 select-none ${
         isHidden ? 'ambient-mode' : ''
       } ${isDeepHidden ? 'deep-hidden-mode' : ''}`}
@@ -724,6 +907,7 @@ export function App() {
       >
         <TopBar
           settings={settings}
+          windowMode={windowMode}
           windowFocused={windowFocused}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -738,14 +922,13 @@ export function App() {
         />
 
         <WorkspaceTabs
-          peers={settings.lan.peers ?? []}
+          windowMode={windowMode}
+          peers={peersList}
           activeTabId={activeTabId}
+          colleaguesTodoCount={colleaguesTodoCount}
+          colleaguesWindowOpen={settings.colleagues_window_open}
           peerMetaMap={peerMetaMap}
-          onSelectTab={(id) => {
-            setActiveTabId(id);
-            setExpandedTaskId(null);
-            setAssigneeFilter(null);
-          }}
+          onSelectTab={handleSelectTab}
           onRenamePeer={handleRenamePeer}
           onRemovePeer={handleRemovePeer}
           onOpenLanDrawer={(focusPeerId) => {
@@ -755,6 +938,9 @@ export function App() {
           onRefreshActivePeer={() => {
             if (activePeer) void refreshPeerBoard(activePeer);
           }}
+          onToggleColleaguesWindow={
+            isColleaguesWindow ? undefined : (tab) => void handleToggleColleaguesWindow(tab)
+          }
         />
 
         <QuickCapture
@@ -763,18 +949,23 @@ export function App() {
           assignees={displayedAssignees}
           windowFocused={windowFocused}
           seededChar={seededChar}
+          seededPrefix={seededPrefix}
           readOnly={isPeerReadOnly}
           targetLabel={activePeerLabel}
+          placeholderOverride={
+            isColleaguesTab
+              ? '给同事指派待办：输入任务 + &同事名（如 核对接口 &张三 !P0 due:18:00）'
+              : undefined
+          }
           onConsumedSeededChar={() => setSeededChar(null)}
+          onConsumedSeededPrefix={() => setSeededPrefix(null)}
           onCreateTask={handleCreateTask}
           onInteractionLock={setInputLocked}
         />
 
         {/* Compact Assignee Quick Filter Strip (only shown when >= 2 assignees exist on current board) */}
         {boardAssigneeFilters.length >= 2 && (
-          <div
-            className="flex items-center gap-1.5 px-3.5 pb-2 overflow-x-auto text-[11px]"
-          >
+          <div className="flex items-center gap-1.5 px-3.5 pb-2 overflow-x-auto text-[11px]">
             <span className="inline-flex items-center gap-1 shrink-0" style={{ color: 'var(--text-muted)' }}>
               <User className="w-3 h-3" />
               <span>负责人：</span>
@@ -816,16 +1007,17 @@ export function App() {
         )}
       </motion.header>
 
-      {/* Always-present compact floating entry & drag pill in Hidden / Deep-Hidden states */}
+      {/* Always-present compact floating entry, drag grip & sticky-note tab switcher in Hidden / Deep-Hidden states */}
       {isHidden && (
         <div
           onMouseEnter={onEnterAmbientSurface}
           onMouseLeave={onLeaveAmbientSurface}
-          className="flex items-center gap-1.5 w-fit shrink-0 transition-opacity duration-200"
+          className="flex flex-wrap items-center gap-1.5 w-fit max-w-full shrink-0 transition-opacity duration-200"
           style={{
             opacity: isDeepHidden ? Math.max(0.24, settings.deep_hide_opacity) : 0.96,
           }}
         >
+          {/* Drag + Quick Capture Pill */}
           <div
             data-tauri-drag-region
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-move"
@@ -838,31 +1030,25 @@ export function App() {
             title="按住拖动隐藏态便签位置"
           >
             <GripHorizontal className="w-3.5 h-3.5 opacity-55 pointer-events-none" />
-            {isPeerTab && activePeerLabel && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTabId('local');
-                  setAssigneeFilter(null);
-                }}
-                className="px-1.5 py-0.2 rounded-full text-[10.5px] font-semibold"
-                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                title="点击切回「我的待办」"
-              >
-                同事：{activePeerLabel}
-              </button>
-            )}
             <button
               type="button"
               onClick={handleWakeAndFocus}
               className="inline-flex items-center gap-1 font-semibold hover:opacity-80"
               style={{ color: 'var(--accent)' }}
-              title="展开并输入待办（快捷键 Alt+Space，或直接键盘输入）"
+              title={
+                isColleaguesWindow
+                  ? '展开同事便签并快速录入'
+                  : '展开并输入待办（快捷键 Alt+Space，或直接键盘输入）'
+              }
             >
               <Plus className="w-3.5 h-3.5" />
               <span>
-                {displayedTasks.length === 0
-                  ? '暂无待办 · 点击录入 (Alt+Space)'
+                {currentVisibleTaskCount === 0
+                  ? isColleaguesTab
+                    ? '暂无同事待办 · 点击指派或匹配'
+                    : '暂无待办 · 点击录入 (Alt+Space)'
+                  : isColleaguesWindow
+                  ? '录入同事待办'
                   : '录入待办'}
               </span>
             </button>
@@ -878,6 +1064,94 @@ export function App() {
                 title="立即进入深度隐藏态（更淡静默，鼠标划过即恢复）"
               >
                 <EyeOff className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Compact Hidden-Mode Sticky-Note Page Switcher (switches WITHOUT leaving Hidden Mode!) */}
+          <div
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10.5px] font-medium"
+            style={{
+              background: 'var(--lane-header-ambient-bg)',
+              boxShadow: 'var(--lane-header-ambient-shadow)',
+              border: '1px solid var(--chip-border)',
+            }}
+          >
+            {!isColleaguesWindow && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('local')}
+                className="px-2 py-0.5 rounded-full whitespace-nowrap transition-colors"
+                style={
+                  activeTabId === 'local'
+                    ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
+                    : { color: 'var(--text-secondary)' }
+                }
+                title="在隐藏态直接切换至「我的待办」"
+              >
+                我的
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleSelectTab(COLLEAGUES_TAB_ID)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full whitespace-nowrap transition-colors"
+              style={
+                activeTabId === COLLEAGUES_TAB_ID
+                  ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
+                  : { color: 'var(--text-secondary)' }
+              }
+              title="在隐藏态直接切换至「同事待办」"
+            >
+              <Users className="w-2.5 h-2.5" />
+              <span>同事</span>
+              {colleaguesTodoCount > 0 && (
+                <span className="font-mono text-[9.5px] opacity-85">{colleaguesTodoCount}</span>
+              )}
+            </button>
+            {peersList.map((peer) => {
+              const online = peerMetaMap[peer.id]?.online ?? false;
+              const label = peer.name || peer.peer_display_name || peer.host;
+              return (
+                <button
+                  key={peer.id}
+                  type="button"
+                  onClick={() => handleSelectTab(peer.id)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full whitespace-nowrap max-w-[90px] transition-colors"
+                  style={
+                    activeTabId === peer.id
+                      ? { background: 'var(--btn-active-bg)', color: 'var(--btn-active-text)' }
+                      : { color: 'var(--text-secondary)' }
+                  }
+                  title={`在隐藏态直接查看局域网同事「${label}」`}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ background: online ? 'var(--success)' : 'var(--text-muted)' }}
+                  />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+            {!isColleaguesWindow && !isDeepHidden && (
+              <button
+                type="button"
+                onClick={() =>
+                  void handleToggleColleaguesWindow(
+                    activeTabId !== 'local' ? activeTabId : COLLEAGUES_TAB_ID
+                  )
+                }
+                className="p-1 rounded-full opacity-70 hover:opacity-100"
+                style={{
+                  color: settings.colleagues_window_open ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+                title={
+                  settings.colleagues_window_open
+                    ? '关闭独立「同事便签」副窗口'
+                    : '弹出独立悬浮「同事便签」副窗口'
+                }
+              >
+                <ExternalLink className="w-2.5 h-2.5" />
               </button>
             )}
           </div>
@@ -912,44 +1186,162 @@ export function App() {
         </div>
       )}
 
-      {/* Horizontal Multi-Column Swimlanes */}
+      {/* Horizontal Multi-Column Swimlanes (Unified Colleagues View OR Pool Swimlanes) */}
       <main className="flex-1 min-h-0 flex gap-3 overflow-x-auto overflow-y-hidden pb-0.5">
-        {displayedPools.map((pool) => (
-          <Swimlane
-            key={`${activeTabId}:${pool.id}`}
-            pool={pool}
-            pools={displayedPools}
-            assignees={displayedAssignees}
-            assigneeContext={assigneeContext}
-            readOnly={isPeerReadOnly}
-            tasks={tasksByPool.get(pool.id) ?? []}
-            minColumnWidth={settings.min_column_width}
-            ambientCardWidth={settings.ambient_card_width}
-            baseAlpha={settings.base_opacity}
-            deepHideOpacity={settings.deep_hide_opacity}
-            visibilityMode={visibilityMode}
-            activePulses={activePulses}
-            pulseEffectStyle={activeEffectStyle}
-            expandedTaskId={expandedTaskId}
-            draggingTaskId={draggingTaskId}
-            nowTick={effectiveNowTick}
-            onToggleExpand={setExpandedTaskId}
-            onToggleComplete={handleToggleComplete}
-            onUpdateTask={handleUpdateTask}
-            onDeleteTask={handleDeleteTask}
-            onDropTaskToPool={handleDropTaskToPool}
-            onDragStartTask={setDraggingTaskId}
-            onDragEndTask={() => setDraggingTaskId(null)}
-            onResizeAmbientWidth={handleResizeAmbientWidth}
-            onResizingStateChange={setResizingAmbientWidth}
-            onEnterAmbientSurface={onEnterAmbientSurface}
-            onLeaveAmbientSurface={onLeaveAmbientSurface}
-          />
-        ))}
+        {isColleaguesTab ? (
+          colleagueColumns.length === 0 ? (
+            !isHidden ? (
+              <div
+                className="flex-1 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-3 p-6 text-center"
+                style={{
+                  background: 'var(--lane-bg)',
+                  borderColor: 'var(--chip-border)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <div
+                  className="w-10 h-10 rounded-2xl flex items-center justify-center"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  <Users className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 max-w-md">
+                  <p className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    同事待办便签页 · 统一管理他人任务与局域网同事看板
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    在上方快录栏输入 <b>任务内容 &amp;同事名</b>（例如 <code>核对接口文档 &amp;张三 !P0 due:18:00</code>）即可按同事一人一栏自动铺开；也可以连接同局域网同事，将对方的实时待办与本机指派任务同屏管理，均支持倒计时呼吸灯与自动隐藏。
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWindowFocused(true);
+                      wakeToActive();
+                      setSeededPrefix('&');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-opacity hover:opacity-90"
+                    style={{ background: 'var(--accent)', color: '#fff' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>快速指派给同事（&amp;）</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLanFocusPeerId(null);
+                      setShowLanDrawer(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors"
+                    style={{
+                      background: 'var(--btn-bg)',
+                      color: 'var(--text-primary)',
+                      border: '1px solid var(--chip-border)',
+                    }}
+                  >
+                    <Wifi className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                    <span>局域网匹配同事</span>
+                  </button>
+                </div>
+              </div>
+            ) : null
+          ) : (
+            colleagueColumns.map((col) => {
+              const lanHandlers = col.peer ? makePeerColumnHandlers(col.peer) : null;
+              return (
+                <Swimlane
+                  key={col.key}
+                  pool={col.pool}
+                  pools={col.editorPools}
+                  assignees={col.editorAssignees}
+                  assigneeContext={col.assigneeContext}
+                  hideAssigneePill={col.kind === 'local'}
+                  headerBadge={col.sourceBadge}
+                  headerTooltip={col.headerTooltip}
+                  onlineDot={col.kind === 'lan' ? Boolean(col.peerOnline) : null}
+                  emptyHint={
+                    col.kind === 'local' && col.actualAssignee
+                      ? `拖拽卡片改派给「${col.pool.name}」，或点右上角 + 快速指派`
+                      : col.peerOnline
+                      ? '对方当前暂无待办'
+                      : col.peerError || '对方暂未在线'
+                  }
+                  onHeaderQuickAdd={
+                    col.kind === 'local' && col.actualAssignee
+                      ? () => handleQuickAddForColleague(col.actualAssignee!)
+                      : undefined
+                  }
+                  onHeaderOpenDetail={
+                    col.kind === 'lan' && col.peer
+                      ? () => handleSelectTab(col.peer!.id)
+                      : undefined
+                  }
+                  readOnly={col.readOnly}
+                  tasks={col.tasks}
+                  minColumnWidth={settings.min_column_width}
+                  ambientCardWidth={settings.ambient_card_width}
+                  baseAlpha={settings.base_opacity}
+                  deepHideOpacity={settings.deep_hide_opacity}
+                  visibilityMode={visibilityMode}
+                  activePulses={activePulses}
+                  pulseEffectStyle={activeEffectStyle}
+                  expandedTaskId={expandedTaskId}
+                  draggingTaskId={draggingTaskId}
+                  nowTick={effectiveNowTick}
+                  onToggleExpand={setExpandedTaskId}
+                  onToggleComplete={lanHandlers ? lanHandlers.onToggleComplete : handleToggleComplete}
+                  onUpdateTask={lanHandlers ? lanHandlers.onUpdateTask : handleUpdateTask}
+                  onDeleteTask={lanHandlers ? lanHandlers.onDeleteTask : handleDeleteTask}
+                  onDropTaskToPool={handleDropTaskToPool}
+                  onDragStartTask={setDraggingTaskId}
+                  onDragEndTask={() => setDraggingTaskId(null)}
+                  onResizeAmbientWidth={handleResizeAmbientWidth}
+                  onResizingStateChange={setResizingAmbientWidth}
+                  onEnterAmbientSurface={onEnterAmbientSurface}
+                  onLeaveAmbientSurface={onLeaveAmbientSurface}
+                />
+              );
+            })
+          )
+        ) : (
+          displayedPools.map((pool) => (
+            <Swimlane
+              key={`${activeTabId}:${pool.id}`}
+              pool={pool}
+              pools={displayedPools}
+              assignees={displayedAssignees}
+              assigneeContext={assigneeContext}
+              readOnly={isPeerReadOnly}
+              tasks={tasksByPool.get(pool.id) ?? []}
+              minColumnWidth={settings.min_column_width}
+              ambientCardWidth={settings.ambient_card_width}
+              baseAlpha={settings.base_opacity}
+              deepHideOpacity={settings.deep_hide_opacity}
+              visibilityMode={visibilityMode}
+              activePulses={activePulses}
+              pulseEffectStyle={activeEffectStyle}
+              expandedTaskId={expandedTaskId}
+              draggingTaskId={draggingTaskId}
+              nowTick={effectiveNowTick}
+              onToggleExpand={setExpandedTaskId}
+              onToggleComplete={handleToggleComplete}
+              onUpdateTask={handleUpdateTask}
+              onDeleteTask={handleDeleteTask}
+              onDropTaskToPool={handleDropTaskToPool}
+              onDragStartTask={setDraggingTaskId}
+              onDragEndTask={() => setDraggingTaskId(null)}
+              onResizeAmbientWidth={handleResizeAmbientWidth}
+              onResizingStateChange={setResizingAmbientWidth}
+              onEnterAmbientSurface={onEnterAmbientSurface}
+              onLeaveAmbientSurface={onLeaveAmbientSurface}
+            />
+          ))
+        )}
       </main>
 
       {/* Mounted-on-demand Drawers */}
-      {showAiDrawer && (
+      {showAiDrawer && !isColleaguesWindow && (
         <AiSummaryDrawer
           onClose={() => setShowAiDrawer(false)}
           onRefreshBoard={refreshBoard}
@@ -979,9 +1371,7 @@ export function App() {
           onCreateAssignee={handleCreateAssignee}
           onDeleteAssignee={handleDeleteAssignee}
           onSelectPeerTab={(peerId) => {
-            setActiveTabId(peerId);
-            setExpandedTaskId(null);
-            setAssigneeFilter(null);
+            handleSelectTab(peerId);
           }}
           onClose={() => {
             setShowLanDrawer(false);
@@ -990,7 +1380,7 @@ export function App() {
         />
       )}
 
-      {showCloseDialog && (
+      {showCloseDialog && !isColleaguesWindow && (
         <CloseConfirmModal
           onChoose={handleConfirmClose}
           onCancel={() => setShowCloseDialog(false)}

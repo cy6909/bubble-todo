@@ -11,7 +11,8 @@ import {
   isStageEscalation,
 } from './reminderPulse';
 import { resolveAssigneeDisplay } from './assignee';
-import type { TaskWithScore } from '../types';
+import { buildColleagueColumns, countColleagueTodoTasks, isSelfAssignee } from './colleagues';
+import type { AppSettings, TaskWithScore } from '../types';
 
 describe('parseQuickInput (enhanced due: & due-)', () => {
   const now = new Date(2026, 11, 9, 14, 30, 0); // 2026-12-09 14:30:00
@@ -283,5 +284,127 @@ describe('evaluateTaskPulseSchedule (multi-stage countdown pulse)', () => {
         { ...custom, enabled: false }
       )
     ).toBeNull();
+  });
+});
+
+describe('Colleagues Sticky-Note Builder (Local &assignee + LAN Peers)', () => {
+  const mkTask = (over: Partial<TaskWithScore>): TaskWithScore => ({
+    id: 't1',
+    title: '任务',
+    description: '',
+    status: 'todo',
+    priority: 'P1',
+    urgency: 'medium',
+    assignee: '自己',
+    tags: [],
+    pool_id: 'work',
+    manual_pool: false,
+    deadline_at: null,
+    remind_before_minutes: 30,
+    completed_at: null,
+    created_at: '2026-12-15T10:00:00+08:00',
+    updated_at: '2026-12-15T10:00:00+08:00',
+    bubble_score: 50,
+    card_opacity: 0.9,
+    tier: 'high',
+    is_overdue: false,
+    seconds_until_deadline: null,
+    ...over,
+  });
+
+  const baseSettings: AppSettings = {
+    idle_hide_seconds: 5,
+    deep_hide_seconds: 10,
+    deep_hide_opacity: 0.24,
+    base_opacity: 0.95,
+    ambient_card_width: 230,
+    snapshot_time: '23:55',
+    auto_clean_done: true,
+    keep_recent_done_hours: 0,
+    theme_style: 'pastel-bubble',
+    always_on_top: true,
+    global_shortcut: 'Alt+Space',
+    min_column_width: 220,
+    api_port: 17890,
+    close_action: 'ask',
+    auto_start: false,
+    assignee_display_mode: 'alias',
+    assignee_aliases: { 张三: '张工（后端）' },
+    lan: {
+      enabled: true,
+      node_id: 'node-me',
+      display_name: '我',
+      lan_port: 17892,
+      discovery_port: 17893,
+      pair_code: '123456',
+      allow_write: false,
+      peers: [
+        {
+          id: 'peer-1',
+          name: '前端小王',
+          host: '192.168.1.50',
+          port: 17892,
+          pair_code: '654321',
+          peer_node_id: 'node-wang',
+          peer_display_name: '小王',
+          self_display_alias: '小王（前端）',
+          assignee_display_mode: 'alias',
+          assignee_aliases: {},
+        },
+      ],
+    },
+    window_bounds: null,
+    colleagues_window_bounds: null,
+    colleagues_window_open: false,
+    reminder_pulse: DEFAULT_REMINDER_PULSE_CONFIG,
+  };
+
+  it('groups local non-self tasks per colleague with display-only aliases AND embeds LAN peer columns', () => {
+    expect(isSelfAssignee('自己')).toBe(true);
+    expect(isSelfAssignee('张三')).toBe(false);
+
+    const localTasks = [
+      mkTask({ id: 'self-1', title: '我的任务', assignee: '自己' }),
+      mkTask({ id: 'c1', title: '核对接口文档', assignee: '张三' }),
+      mkTask({ id: 'c2', title: '压测 SQL', assignee: '李四', status: 'done' }),
+    ];
+    const peerBoards = {
+      'peer-1': {
+        node_id: 'node-wang',
+        display_name: '小王',
+        allow_write: false,
+        version: '0.4.0',
+        pools: [],
+        tasks: [mkTask({ id: 'p-t1', title: '重构登录页', assignee: '自己' })],
+        assignees: [],
+      },
+    };
+
+    const cols = buildColleagueColumns({
+      localPools: [],
+      localTasks,
+      localAssignees: [
+        { id: 'self', name: '自己', color: '#E88B73', is_self: true, created_at: '' },
+        { id: 'a1', name: '张三', color: '#6CA6DF', is_self: false, created_at: '' },
+      ],
+      settings: baseSettings,
+      peerBoards,
+      peerMetaMap: {
+        'peer-1': { online: true, allowWrite: false, loading: false, error: null },
+      },
+      searchQuery: '',
+    });
+
+    // Self task excluded; 2 local colleagues (张三, 李四) + 1 LAN peer (前端小王)
+    expect(cols.map((c) => c.kind)).toEqual(['local', 'local', 'lan']);
+    expect(cols[0].actualAssignee).toBe('张三');
+    expect(cols[0].pool.name).toBe('张工（后端）'); // display-only alias applied!
+    expect(cols[0].tasks[0].assignee).toBe('张三'); // actual stored value untouched!
+    expect(cols[2].pool.name).toBe('前端小王');
+    expect(cols[2].readOnly).toBe(true);
+    expect(cols[2].tasks.length).toBe(1);
+
+    // Count active (todo) tasks across local colleagues (1: 张三) + LAN peer (1: 重构登录页)
+    expect(countColleagueTodoTasks(localTasks, peerBoards, baseSettings.lan.peers)).toBe(2);
   });
 });

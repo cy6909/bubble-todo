@@ -14,9 +14,12 @@ interface QuickCaptureProps {
   assignees: Assignee[];
   windowFocused: boolean;
   seededChar: string | null;
+  seededPrefix?: string | null;
   readOnly?: boolean;
   targetLabel?: string;
+  placeholderOverride?: string;
   onConsumedSeededChar: () => void;
+  onConsumedSeededPrefix?: () => void;
   onCreateTask: (input: CreateTaskInput) => Promise<void>;
   onInteractionLock: (locked: boolean) => void;
 }
@@ -48,9 +51,12 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
   assignees,
   windowFocused,
   seededChar,
+  seededPrefix = null,
   readOnly = false,
   targetLabel,
+  placeholderOverride,
   onConsumedSeededChar,
+  onConsumedSeededPrefix,
   onCreateTask,
   onInteractionLock,
 }) => {
@@ -90,6 +96,26 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
     });
   }, [inputRef, onConsumedSeededChar, seededChar]);
 
+  // Consume colleague quick-add prefix (e.g., "&张三 ") when user clicks `+` on a colleague column
+  useEffect(() => {
+    if (!seededPrefix) return;
+    setRaw((prev) => {
+      const cleaned = prev.trim();
+      const next = cleaned ? `${cleaned} ${seededPrefix}` : seededPrefix;
+      setCaretPos(next.length);
+      return next;
+    });
+    setAutocompleteDismissedAt(null);
+    onConsumedSeededPrefix?.();
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  }, [inputRef, onConsumedSeededPrefix, seededPrefix]);
+
   const parsed = useMemo(
     () => parseQuickInput(raw, nowTick, pickedDeadline?.iso ?? null),
     [raw, nowTick, pickedDeadline]
@@ -123,7 +149,19 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
       );
     }
     if (activeTrigger.kind === '&') {
-      return assignees
+      const baseList: Assignee[] = assignees.some((a) => a.is_self || a.name === '自己')
+        ? assignees
+        : [
+            {
+              id: 'self',
+              name: '自己',
+              color: '#E88B73',
+              is_self: true,
+              created_at: '',
+            },
+            ...assignees,
+          ];
+      return baseList
         .filter((a) => !q || a.name.toLowerCase().includes(q))
         .map((a) => ({
           id: a.id,
@@ -455,7 +493,9 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
               }
             }}
             placeholder={
-              targetLabel
+              placeholderOverride
+                ? placeholderOverride
+                : targetLabel
                 ? `向「${targetLabel}」协作录入待办... #分类 / &负责人 / !优先级 / @紧急度 / due-`
                 : '输入待办... #分类 / &负责人 / !优先级 / @紧急度 / due- 选时间'
             }
@@ -503,23 +543,23 @@ export const QuickCapture: React.FC<QuickCaptureProps> = ({
         {/* Floating `#` / `!` / `@` Autocomplete Dropdown (Issue 7) */}
         {showAutocompleteMenu && (
           <div
-            className="glass-popover absolute left-0 top-[46px] w-72 p-1.5 z-50 text-xs"
+            className="glass-popover absolute left-0 top-[46px] w-80 max-w-[92vw] p-1.5 z-50 text-xs"
             onMouseDown={(e) => e.preventDefault()}
           >
             <div
-              className="flex items-center justify-between px-2 py-1 text-[10.5px]"
+              className="flex items-center justify-between gap-2 px-2 py-1 text-[10.5px]"
               style={{ color: 'var(--text-muted)' }}
             >
-              <span>
+              <span className="truncate">
                 {activeTrigger?.kind === '#'
                   ? '选择分类池（或直接输入新名称）'
                   : activeTrigger?.kind === '&'
-                  ? '选择负责人（默认自己，输入新姓名自动新增）'
+                  ? '选择负责人（输入新姓名自动新增）'
                   : activeTrigger?.kind === '!'
                   ? '选择优先级'
                   : '选择紧急度'}
               </span>
-              <span>↑↓ 选择 · Enter 确认</span>
+              <span className="whitespace-nowrap shrink-0">↑↓ · Enter</span>
             </div>
 
             {autocompleteOptions.map((opt, idx) => {

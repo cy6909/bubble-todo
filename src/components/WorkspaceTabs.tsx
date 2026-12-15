@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Check,
   Edit2,
+  ExternalLink,
   Eye,
   Plus,
   RefreshCw,
@@ -12,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { LanPeerTab } from '../types';
+import { COLLEAGUES_TAB_ID } from '../lib/colleagues';
 
 export interface PeerConnectionMeta {
   online: boolean;
@@ -21,34 +23,43 @@ export interface PeerConnectionMeta {
 }
 
 interface WorkspaceTabsProps {
+  windowMode?: 'main' | 'colleagues';
   peers: LanPeerTab[];
-  activeTabId: string; // 'local' | peer.id
+  activeTabId: string; // 'local' | 'colleagues' | peer.id
+  colleaguesTodoCount: number;
+  colleaguesWindowOpen?: boolean;
   peerMetaMap: Record<string, PeerConnectionMeta>;
   onSelectTab: (tabId: string) => void;
   onRenamePeer: (peerId: string, nextName: string) => Promise<void>;
   onRemovePeer: (peerId: string) => Promise<void>;
   onOpenLanDrawer: (focusPeerId?: string) => void;
   onRefreshActivePeer: () => void;
+  onToggleColleaguesWindow?: (initialTab?: string) => void;
 }
 
 /**
- * Compact multi-tab workspace bar:
- * - Tab 0: "我的待办" (local board)
- * - Tab 1..N: connected LAN colleague tabs (click to switch, double-click or icon to rename,
- *   configure per-tab assignee display aliases, or disconnect).
+ * Compact multi-tab sticky-note bar:
+ * - Main window: "我的待办" | "同事待办 (N)" | connected LAN peer tabs | "+ 局域网匹配" | "独立同事便签"
+ * - Detached colleagues window: "全部同事待办" | connected LAN peer tabs | "+ 局域网匹配"
  */
 export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
+  windowMode = 'main',
   peers,
   activeTabId,
+  colleaguesTodoCount,
+  colleaguesWindowOpen = false,
   peerMetaMap,
   onSelectTab,
   onRenamePeer,
   onRemovePeer,
   onOpenLanDrawer,
   onRefreshActivePeer,
+  onToggleColleaguesWindow,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
+
+  const isColleaguesWindow = windowMode === 'colleagues';
 
   const startRename = (peer: LanPeerTab) => {
     setEditingId(peer.id);
@@ -68,13 +79,37 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
       className="flex items-center gap-1.5 px-3.5 pb-1.5 overflow-x-auto select-none"
       style={{ borderBottom: '1px solid var(--chip-border)' }}
     >
-      {/* Home Tab: Local Board */}
+      {/* Home Tab: Local Board (main window only) */}
+      {!isColleaguesWindow && (
+        <button
+          type="button"
+          onClick={() => onSelectTab('local')}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all"
+          style={
+            activeTabId === 'local'
+              ? {
+                  background: 'var(--btn-active-bg)',
+                  color: 'var(--btn-active-text)',
+                  border: '1px solid var(--accent)',
+                }
+              : {
+                  background: 'var(--btn-bg)',
+                  color: 'var(--text-secondary)',
+                  border: '1px solid transparent',
+                }
+          }
+        >
+          <span>我的待办</span>
+        </button>
+      )}
+
+      {/* Permanent Built-in Colleagues Sticky-Note Tab (Local &assignee columns + LAN peers unified) */}
       <button
         type="button"
-        onClick={() => onSelectTab('local')}
+        onClick={() => onSelectTab(COLLEAGUES_TAB_ID)}
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all"
         style={
-          activeTabId === 'local'
+          activeTabId === COLLEAGUES_TAB_ID
             ? {
                 background: 'var(--btn-active-bg)',
                 color: 'var(--btn-active-text)',
@@ -86,8 +121,22 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
                 border: '1px solid transparent',
               }
         }
+        title="汇总查看本机通过 &负责人 指派给同事的待办 + 局域网已连接同事待办（按同事分栏）"
       >
-        <span>我的待办</span>
+        <Users className="w-3 h-3 shrink-0" />
+        <span>{isColleaguesWindow ? '全部同事待办' : '同事待办'}</span>
+        {colleaguesTodoCount > 0 && (
+          <span
+            className="px-1.5 py-0 rounded-full text-[10px] font-mono"
+            style={
+              activeTabId === COLLEAGUES_TAB_ID
+                ? { background: 'var(--accent)', color: '#fff' }
+                : { background: 'var(--chip-bg)', color: 'var(--text-primary)' }
+            }
+          >
+            {colleaguesTodoCount}
+          </span>
+        )}
       </button>
 
       {/* Connected LAN Colleague Tabs */}
@@ -247,27 +296,47 @@ export const WorkspaceTabs: React.FC<WorkspaceTabsProps> = ({
         {peers.length === 0 ? (
           <>
             <Wifi className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-            <span>局域网匹配同事</span>
+            <span>局域网匹配</span>
           </>
         ) : (
           <>
             <Plus className="w-3 h-3" style={{ color: 'var(--accent)' }} />
-            <span>连接同事</span>
+            <Users className="w-3 h-3 opacity-75" />
           </>
         )}
       </button>
 
-      {/* Subtle LAN shortcut icon */}
-      {peers.length > 0 && (
+      {/* Pop-out / Toggle Detached Floating Colleagues Sticky-Note Window (main window only) */}
+      {!isColleaguesWindow && onToggleColleaguesWindow && (
         <button
           type="button"
-          onClick={() => onOpenLanDrawer()}
-          className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10.5px] whitespace-nowrap shrink-0"
-          style={{ background: 'var(--btn-bg)', color: 'var(--text-muted)' }}
-          title="局域网共享与负责人设置"
+          onClick={() =>
+            onToggleColleaguesWindow(
+              activeTabId !== 'local' ? activeTabId : COLLEAGUES_TAB_ID
+            )
+          }
+          className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-all hover:opacity-95"
+          style={
+            colleaguesWindowOpen
+              ? {
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  border: '1px solid var(--accent)',
+                }
+              : {
+                  background: 'var(--btn-bg)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid var(--chip-border)',
+                }
+          }
+          title={
+            colleaguesWindowOpen
+              ? '已打开独立「同事便签」悬浮副窗口（点击关闭或切换）'
+              : '弹出独立悬浮「同事便签」副窗口，与主便签并排贴在桌面（同款隐藏与呼吸灯逻辑）'
+          }
         >
-          <Users className="w-3 h-3" />
-          <span>协作设置</span>
+          <ExternalLink className="w-3 h-3 shrink-0" />
+          <span>{colleaguesWindowOpen ? '同事便签已弹出' : '独立同事便签'}</span>
         </button>
       )}
     </div>

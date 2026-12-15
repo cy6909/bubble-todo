@@ -23,7 +23,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use crate::commands::AppState;
 use crate::logging::log_line;
 use crate::window_state::{
-    apply_windows_low_memory, persist_window_bounds, restore_window_bounds, BoundsDebouncer,
+    apply_windows_low_memory, persist_window_bounds, restore_colleagues_window_bounds,
+    restore_window_bounds, BoundsDebouncer, WindowKind,
 };
 
 static LAST_WAKE_MS: AtomicI64 = AtomicI64::new(0);
@@ -31,6 +32,7 @@ static EXPLICIT_QUIT: AtomicBool = AtomicBool::new(false);
 
 /// Managed tray check-item handles so tray menu checkmarks stay in sync with in-app Settings.
 pub struct TrayMenuState {
+    colleagues_open: CheckMenuItem<Wry>,
     always_on_top: CheckMenuItem<Wry>,
     auto_start: CheckMenuItem<Wry>,
     pulse_enabled: CheckMenuItem<Wry>,
@@ -43,6 +45,7 @@ pub struct TrayMenuState {
 
 pub fn sync_tray_menu(app: &AppHandle, settings: &AppSettings) {
     if let Some(state) = app.try_state::<TrayMenuState>() {
+        let _ = state.colleagues_open.set_checked(is_colleagues_window_open(app) || settings.colleagues_window_open);
         let _ = state.always_on_top.set_checked(settings.always_on_top);
         let _ = state.auto_start.set_checked(settings.auto_start);
         let _ = state.pulse_enabled.set_checked(settings.reminder_pulse.enabled);
@@ -55,6 +58,134 @@ pub fn sync_tray_menu(app: &AppHandle, settings: &AppSettings) {
     }
 }
 
+pub fn is_colleagues_window_open(app: &AppHandle) -> bool {
+    app.get_webview_window("colleagues").is_some()
+}
+
+pub fn open_or_focus_colleagues_window(
+    app: &AppHandle,
+    db: &Arc<Database>,
+    initial_tab: Option<&str>,
+) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("colleagues") {
+        apply_windows_low_memory(&win, false);
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        if let Some(tab) = initial_tab {
+            let _ = app.emit_to(
+                "colleagues",
+                "select-colleagues-tab",
+                serde_json::json!({ "tab": tab }),
+            );
+        }
+        return Ok(());
+    }
+
+    let url_path = match initial_tab {
+        Some(tab) if !tab.trim().is_empty() && tab != "colleagues" => {
+            format!("index.html?window=colleagues&tab={}", tab.trim())
+        }
+        _ => "index.html?window=colleagues".to_string(),
+    };
+
+    let win = tauri::WebviewWindowBuilder::new(
+        app,
+        "colleagues",
+        tauri::WebviewUrl::App(url_path.into()),
+    )
+    .title("同事便签 · Bubble Todo")
+    .inner_size(560.0, 620.0)
+    .min_inner_size(340.0, 360.0)
+    .resizable(true)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .skip_taskbar(true)
+    .always_on_top(db.get_settings().map(|s| s.always_on_top).unwrap_or(true))
+    .build()
+    .map_err(|e| format!("无法创建独立同事便签窗口：{}", e))?;
+
+    restore_colleagues_window_bounds(app, &win, db);
+
+    let db_win = Arc::clone(db);
+    let win_clone = win.clone();
+    let handle_win = app.clone();
+    let debouncer_opt = app.try_state::<Arc<BoundsDebouncer>>().map(|s| Arc::clone(&s));
+
+    win.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if let Some(ref deb) = debouncer_opt {
+                deb.schedule(&win_clone, Arc::clone(&db_win));
+            }
+        }
+        WindowEvent::Focused(focused) => {
+            let _ = handle_win.emit_to(
+                "colleagues",
+                "window-focus-changed",
+                serde_json::json!({ "focused": focused }),
+            );
+        }
+        WindowEvent::CloseRequested { .. } => {
+            if let Some(ref deb) = debouncer_opt {
+                deb.flush_kind(&db_win, WindowKind::Colleagues);
+            }
+            persist_window_bounds(&win_clone, &db_win);
+            if !EXPLICIT_QUIT.load(Ordering::SeqCst) {
+                if let Ok(updated) = db_win.update_settings(UpdateSettingsInput {
+                    colleagues_window_open: Some(false),
+                    ..Default::default()
+                }) {
+                    sync_tray_menu(&handle_win, &updated);
+                    let _ = handle_win.emit(
+                        "board-updated",
+                        serde_json::json!({ "reason": "colleagues_window_closed" }),
+                    );
+                }
+            }
+        }
+        WindowEvent::Destroyed => {
+            if let Ok(s) = db_win.get_settings() {
+                sync_tray_menu(&handle_win, &s);
+            }
+        }
+        _ => {}
+    });
+
+    if let Ok(updated) = db.update_settings(UpdateSettingsInput {
+        colleagues_window_open: Some(true),
+        ..Default::default()
+    }) {
+        sync_tray_menu(app, &updated);
+        let _ = app.emit(
+            "board-updated",
+            serde_json::json!({ "reason": "colleagues_window_opened" }),
+        );
+    }
+    log_line("INFO", "Opened detached colleagues sticky-note window.");
+    Ok(())
+}
+
+pub fn close_colleagues_window(app: &AppHandle, db: &Database) {
+    if let Some(win) = app.get_webview_window("colleagues") {
+        if let Some(deb) = app.try_state::<Arc<BoundsDebouncer>>() {
+            deb.flush_kind(db, WindowKind::Colleagues);
+        }
+        persist_window_bounds(&win, db);
+        let _ = win.close();
+    }
+    if let Ok(updated) = db.update_settings(UpdateSettingsInput {
+        colleagues_window_open: Some(false),
+        ..Default::default()
+    }) {
+        sync_tray_menu(app, &updated);
+        let _ = app.emit(
+            "board-updated",
+            serde_json::json!({ "reason": "colleagues_window_closed" }),
+        );
+    }
+}
+
 pub fn perform_clean_exit(app: &AppHandle, db: &Database) {
     log_line("INFO", "Performing clean exit of Bubble Todo.");
     EXPLICIT_QUIT.store(true, Ordering::SeqCst);
@@ -63,6 +194,9 @@ pub fn perform_clean_exit(app: &AppHandle, db: &Database) {
     }
     if let Some(win) = app.get_webview_window("main") {
         persist_window_bounds(&win, db);
+    }
+    if let Some(cwin) = app.get_webview_window("colleagues") {
+        persist_window_bounds(&cwin, db);
     }
     let _ = db.wal_checkpoint_passive();
     app.exit(0);
@@ -79,7 +213,7 @@ pub fn wake_and_focus(app: &AppHandle) {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
-        let _ = app.emit("quick-wake", serde_json::json!({ "focus_input": true }));
+        let _ = app.emit_to("main", "quick-wake", serde_json::json!({ "focus_input": true }));
     }
 }
 
@@ -267,6 +401,10 @@ pub fn run() {
             commands::exit_app,
             commands::set_low_memory_mode,
             commands::save_window_bounds,
+            commands::open_colleagues_window,
+            commands::close_colleagues_window,
+            commands::toggle_colleagues_window,
+            commands::is_colleagues_window_open,
             commands::get_daily_summary_context,
             commands::get_deadline_alerts,
             commands::list_snapshots,
@@ -292,7 +430,8 @@ pub fn run() {
                         debouncer_win.schedule(&win_clone, Arc::clone(&db_win));
                     }
                     WindowEvent::Focused(focused) => {
-                        let _ = handle_win.emit(
+                        let _ = handle_win.emit_to(
+                            "main",
                             "window-focus-changed",
                             serde_json::json!({ "focused": focused }),
                         );
@@ -342,6 +481,9 @@ pub fn run() {
 
             // 3. Rich Native System Tray Menu with quick basic settings + autostart + close action
             let show_item = MenuItemBuilder::with_id("show", "唤出多栏便签 (Alt+Space)").build(app)?;
+            let colleagues_item = CheckMenuItemBuilder::with_id("toggle_colleagues", "独立「同事便签」副窗口")
+                .checked(initial_settings.colleagues_window_open)
+                .build(app)?;
             let ambient_item = MenuItemBuilder::with_id("ambient", "进入静默隐藏态").build(app)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
 
@@ -388,6 +530,7 @@ pub fn run() {
             let menu = MenuBuilder::new(app)
                 .items(&[
                     &show_item,
+                    &colleagues_item,
                     &ambient_item,
                     &sep1,
                     &pin_item,
@@ -404,6 +547,7 @@ pub fn run() {
                 .build()?;
 
             app.manage(TrayMenuState {
+                colleagues_open: colleagues_item,
                 always_on_top: pin_item,
                 auto_start: autostart_item,
                 pulse_enabled: pulse_item,
@@ -420,6 +564,17 @@ pub fn run() {
                 .tooltip("Bubble Todo · 多栏便签")
                 .on_menu_event(move |app, event| match event.id().as_ref() {
                     "show" => wake_and_focus(app),
+                    "toggle_colleagues" => {
+                        let app_c = app.clone();
+                        let db_c = Arc::clone(&db_tray);
+                        tauri::async_runtime::spawn(async move {
+                            if is_colleagues_window_open(&app_c) {
+                                close_colleagues_window(&app_c, &db_c);
+                            } else if let Err(e) = open_or_focus_colleagues_window(&app_c, &db_c, None) {
+                                log_line("WARN", &format!("Tray failed opening colleagues window: {}", e));
+                            }
+                        });
+                    }
                     "ambient" => {
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.unminimize();
@@ -432,6 +587,9 @@ pub fn run() {
                             let next_val = !cur.always_on_top;
                             if let Some(win) = app.get_webview_window("main") {
                                 let _ = win.set_always_on_top(next_val);
+                            }
+                            if let Some(cwin) = app.get_webview_window("colleagues") {
+                                let _ = cwin.set_always_on_top(next_val);
                             }
                             if let Ok(updated) = db_tray.update_settings(UpdateSettingsInput {
                                 always_on_top: Some(next_val),
@@ -512,7 +670,7 @@ pub fn run() {
                     }
                     "open_settings" => {
                         wake_and_focus(app);
-                        let _ = app.emit("open-settings", serde_json::json!({}));
+                        let _ = app.emit_to("main", "open-settings", serde_json::json!({}));
                     }
                     "snapshot" => {
                         let now = chrono::Local::now();
@@ -592,6 +750,18 @@ pub fn run() {
                 http_api::start_local_http_server(db_http, handle_http, lan_for_local_http, api_port)
                     .await;
             });
+
+            // 7. Restore detached colleagues sticky-note window if it was open before last exit
+            if initial_settings.colleagues_window_open {
+                let handle_col = handle.clone();
+                let db_col = Arc::clone(&db_for_setup);
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                    if let Err(e) = open_or_focus_colleagues_window(&handle_col, &db_col, None) {
+                        log_line("WARN", &format!("Failed restoring colleagues window on startup: {}", e));
+                    }
+                });
+            }
 
             log_line(
                 "INFO",

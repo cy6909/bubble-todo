@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default desktop capabilities for Bubble Todo",
-  "windows": ["main"],
+  "windows": ["main", "colleagues"],
   "permissions": [
     "core:default",
     "core:event:default",

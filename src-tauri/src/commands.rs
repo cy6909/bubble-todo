@@ -269,9 +269,12 @@ pub fn update_settings(
 
     let next = state.db.update_settings(input).map_err(|e| e.to_string())?;
 
-    if let Some(win) = app.get_webview_window("main") {
-        if prev.always_on_top != next.always_on_top {
+    if prev.always_on_top != next.always_on_top {
+        if let Some(win) = app.get_webview_window("main") {
             let _ = win.set_always_on_top(next.always_on_top);
+        }
+        if let Some(cwin) = app.get_webview_window("colleagues") {
+            let _ = cwin.set_always_on_top(next.always_on_top);
         }
     }
 
@@ -294,6 +297,9 @@ pub fn set_always_on_top(
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_always_on_top(always_on_top);
     }
+    if let Some(cwin) = app.get_webview_window("colleagues") {
+        let _ = cwin.set_always_on_top(always_on_top);
+    }
     let next = state
         .db
         .update_settings(UpdateSettingsInput {
@@ -302,6 +308,7 @@ pub fn set_always_on_top(
         })
         .map_err(|e| e.to_string())?;
     crate::sync_tray_menu(&app, &next);
+    emit_board_updated(&app, "always_on_top_updated");
     Ok(next)
 }
 
@@ -322,19 +329,56 @@ pub fn exit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn set_low_memory_mode(app: AppHandle, low: bool) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("main") {
-        apply_windows_low_memory(&win, low);
-    }
+pub fn set_low_memory_mode(window: tauri::WebviewWindow, low: bool) -> Result<(), String> {
+    apply_windows_low_memory(&window, low);
     Ok(())
 }
 
 #[tauri::command]
-pub fn save_window_bounds(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("main") {
-        persist_window_bounds(&win, &state.db);
-    }
+pub fn save_window_bounds(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    persist_window_bounds(&window, &state.db);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn open_colleagues_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    initial_tab: Option<String>,
+) -> Result<(), String> {
+    crate::open_or_focus_colleagues_window(&app, &state.db, initial_tab.as_deref())
+}
+
+#[tauri::command]
+pub async fn close_colleagues_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    crate::close_colleagues_window(&app, &state.db);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn toggle_colleagues_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    initial_tab: Option<String>,
+) -> Result<bool, String> {
+    if crate::is_colleagues_window_open(&app) {
+        crate::close_colleagues_window(&app, &state.db);
+        Ok(false)
+    } else {
+        crate::open_or_focus_colleagues_window(&app, &state.db, initial_tab.as_deref())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub fn is_colleagues_window_open(app: AppHandle) -> Result<bool, String> {
+    Ok(crate::is_colleagues_window_open(&app))
 }
 
 #[tauri::command]

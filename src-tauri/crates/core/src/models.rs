@@ -287,6 +287,8 @@ pub struct AppSettings {
     pub assignee_aliases: BTreeMap<String, String>,
     pub lan: LanSettings,
     pub window_bounds: Option<WindowBounds>,
+    pub colleagues_window_bounds: Option<WindowBounds>,
+    pub colleagues_window_open: bool,
     pub reminder_pulse: ReminderPulseConfig,
 }
 
@@ -312,6 +314,8 @@ impl Default for AppSettings {
             assignee_aliases: BTreeMap::new(),
             lan: LanSettings::default(),
             window_bounds: None,
+            colleagues_window_bounds: None,
+            colleagues_window_open: false,
             reminder_pulse: ReminderPulseConfig::default(),
         }
     }
@@ -337,6 +341,8 @@ pub struct UpdateSettingsInput {
     pub assignee_aliases: Option<BTreeMap<String, String>>,
     pub lan: Option<LanSettings>,
     pub window_bounds: Option<WindowBounds>,
+    pub colleagues_window_bounds: Option<WindowBounds>,
+    pub colleagues_window_open: Option<bool>,
     pub reminder_pulse: Option<ReminderPulseConfig>,
 }
 

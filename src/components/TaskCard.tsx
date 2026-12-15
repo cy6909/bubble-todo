@@ -20,6 +20,7 @@ interface TaskCardProps {
   pools: Pool[];
   assignees: Assignee[];
   assigneeContext: AssigneeDisplayContext;
+  hideAssigneePill?: boolean;
   readOnly?: boolean;
   poolColor: string;
   baseAlpha: number;
@@ -45,6 +46,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
     pools,
     assignees,
     assigneeContext,
+    hideAssigneePill = false,
     readOnly = false,
     poolColor,
     baseAlpha,
@@ -101,7 +103,8 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
     }, [assigneeInfo.actualName, assignees]);
 
     const showAssigneePill =
-      assigneeContext.isPeerTab || !assigneeInfo.isLocalSelf || assigneeInfo.isAliased || !isHidden;
+      !hideAssigneePill &&
+      (assigneeContext.isPeerTab || !assigneeInfo.isLocalSelf || assigneeInfo.isAliased || !isHidden);
 
     const priorityStyle =
       task.priority === 'P0'
@@ -264,67 +267,65 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
           )}
         </div>
 
-        {/* Row 2: Priority/Urgency/Tags Pills + Countdown Badge */}
-        <div className={`flex items-center justify-between gap-1.5 ${isHidden ? 'mt-1.5' : 'mt-2'} pl-6`}>
-          <div className="flex flex-wrap items-center gap-1 min-w-0">
-            {isDone ? (
+        {/* Row 2: Priority/Urgency/Assignee/Tags Pills + Countdown Badge (wraps cleanly so assignee never truncates) */}
+        <div className={`flex flex-wrap items-center gap-1 ${isHidden ? 'mt-1.5' : 'mt-2'} pl-6`}>
+          {isDone ? (
+            <span
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+              style={{ background: 'var(--chip-bg)', color: 'var(--text-muted)' }}
+            >
+              ✓ 已完成
+            </span>
+          ) : (
+            <>
               <span
-                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium"
-                style={{ background: 'var(--chip-bg)', color: 'var(--text-muted)' }}
+                className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap shrink-0"
+                style={priorityStyle}
               >
-                ✓ 已完成
+                !{task.priority} {urgencyLabel}
               </span>
-            ) : (
-              <>
+              {showAssigneePill && (
                 <span
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap shrink-0"
-                  style={priorityStyle}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-medium max-w-[140px] shrink-0 whitespace-nowrap"
+                  title={assigneeInfo.tooltip}
+                  style={
+                    assigneeInfo.isAssignedToMe
+                      ? {
+                          background: 'var(--accent-soft)',
+                          color: 'var(--accent)',
+                          border: '1px solid var(--accent)',
+                        }
+                      : !assigneeInfo.isLocalSelf || assigneeContext.isPeerTab
+                      ? {
+                          background: `color-mix(in srgb, ${assigneeColor} 16%, transparent)`,
+                          color: 'var(--text-primary)',
+                          border: `1px solid color-mix(in srgb, ${assigneeColor} 35%, transparent)`,
+                        }
+                      : {
+                          background: 'var(--chip-bg)',
+                          color: 'var(--text-muted)',
+                        }
+                  }
                 >
-                  !{task.priority} {urgencyLabel}
+                  <User className="w-2.5 h-2.5 shrink-0 opacity-80" />
+                  <span className="truncate">{assigneeInfo.displayLabel}</span>
                 </span>
-                {showAssigneePill && (
-                  <span
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-medium max-w-[105px] truncate"
-                    title={assigneeInfo.tooltip}
-                    style={
-                      assigneeInfo.isAssignedToMe
-                        ? {
-                            background: 'var(--accent-soft)',
-                            color: 'var(--accent)',
-                            border: '1px solid var(--accent)',
-                          }
-                        : !assigneeInfo.isLocalSelf || assigneeContext.isPeerTab
-                        ? {
-                            background: `color-mix(in srgb, ${assigneeColor} 16%, transparent)`,
-                            color: 'var(--text-primary)',
-                            border: `1px solid color-mix(in srgb, ${assigneeColor} 35%, transparent)`,
-                          }
-                        : {
-                            background: 'var(--chip-bg)',
-                            color: 'var(--text-muted)',
-                          }
-                    }
-                  >
-                    <User className="w-2.5 h-2.5 shrink-0 opacity-80" />
-                    <span className="truncate">{assigneeInfo.displayLabel}</span>
-                  </span>
-                )}
-                {task.tags.slice(0, isHidden ? 1 : 2).map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-1.5 py-0.5 rounded-full text-[10.5px] truncate max-w-[78px]"
-                    style={{ background: 'var(--chip-bg)', color: 'var(--chip-text)' }}
-                  >
-                    #{tag}
-                  </span>
-                ))}
-              </>
-            )}
-          </div>
+              )}
+              {task.tags.slice(0, isHidden ? 1 : 2).map((tag) => (
+                <span
+                  key={tag}
+                  className="px-1.5 py-0.5 rounded-full text-[10.5px] truncate max-w-[82px]"
+                  style={{ background: 'var(--chip-bg)', color: 'var(--chip-text)' }}
+                >
+                  #{tag}
+                </span>
+              ))}
+            </>
+          )}
 
           {!isDone && deadlineBadge && (
             <span
-              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0"
+              className="ml-auto inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10.5px] font-medium whitespace-nowrap shrink-0"
               style={
                 deadlineBadge.overdue
                   ? { background: 'rgba(217, 78, 65, 0.18)', color: 'var(--danger)' }
@@ -334,7 +335,7 @@ export const TaskCard: React.FC<TaskCardProps> = React.memo(
               }
             >
               {(deadlineBadge.urgent || deadlineBadge.overdue) && (
-                <Hourglass className="w-2.5 h-2.5" />
+                <Hourglass className="w-2.5 h-2.5 shrink-0" />
               )}
               <span>{deadlineBadge.text}</span>
             </span>
