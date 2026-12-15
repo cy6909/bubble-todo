@@ -89,7 +89,7 @@ pub fn open_or_focus_colleagues_window(
         _ => "index.html?window=colleagues".to_string(),
     };
 
-    let win = tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         "colleagues",
         tauri::WebviewUrl::App(url_path.into()),
@@ -102,9 +102,23 @@ pub fn open_or_focus_colleagues_window(
     .transparent(true)
     .shadow(false)
     .skip_taskbar(true)
-    .always_on_top(db.get_settings().map(|s| s.always_on_top).unwrap_or(true))
-    .build()
-    .map_err(|e| format!("无法创建独立同事便签窗口：{}", e))?;
+    .always_on_top(db.get_settings().map(|s| s.always_on_top).unwrap_or(true));
+
+    // Windows WebView2 requires identical AdditionalBrowserArguments for all windows sharing
+    // the same EBWebView user-data directory; otherwise creation fails with HRESULT 0x8007139F.
+    if let Some(args) = app
+        .config()
+        .app
+        .windows
+        .first()
+        .and_then(|w| w.additional_browser_args.as_deref())
+    {
+        builder = builder.additional_browser_args(args);
+    }
+
+    let win = builder
+        .build()
+        .map_err(|e| format!("无法创建独立同事便签窗口：{}", e))?;
 
     restore_colleagues_window_bounds(app, &win, db);
 

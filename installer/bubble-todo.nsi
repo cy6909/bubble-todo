@@ -1,8 +1,8 @@
 Unicode true
 !include "MUI2.nsh"
 
-Name "Bubble Todo 0.4.0"
-OutFile "BubbleTodo-0.4.0-x64-setup.exe"
+Name "Bubble Todo 0.4.1"
+OutFile "BubbleTodo-0.4.1-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\BubbleTodo"
 InstallDirRegKey HKCU "Software\BubbleTodo" "InstallDir"
 RequestExecutionLevel user
